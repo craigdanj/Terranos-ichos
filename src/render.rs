@@ -4,7 +4,7 @@ use crate::dsp::{build_engine, shared::Shared};
 use crate::params::Params;
 use crate::presets;
 use crate::wavetables::Bank;
-use soniclaw::core::{Event, MidiMessage, ProcessSpec};
+use crate::core::{Event, MidiMessage, ProcessSpec};
 use std::sync::Arc;
 
 /// Render a short phrase with the given preset; returns interleaved stereo.
@@ -100,7 +100,7 @@ pub fn render_to_file(
     };
     presets::apply(params, preset);
     let audio = render_phrase(params, bank, 9.0)?;
-    soniclaw::io::write_wav(path, 48_000, 2, &audio)?;
+    crate::wav::write(path, 48_000, 2, &audio)?;
     let peak = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));
     println!(
         "Rendered {:?} to {path} ({:.1} s, peak {:.2})",
@@ -441,7 +441,7 @@ mod tests {
 
     /// Share of energy (dB) that isn't at a harmonic of `f0`: aliasing.
     fn inharmonic_db(x: &[f32], f0: f32) -> f32 {
-        use soniclaw::dsp::advanced::spectral::{Complex32, FftProcessor};
+        use ichos::dsp::{Complex32, Fft as FftProcessor};
         let n = 16_384;
         let seg = &x[x.len() - n..];
         // 4-term Blackman-Harris: sidelobes below −92 dB, so leakage doesn't pose as aliasing
@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn host_note_expressions_and_poly_aftertouch() {
-        use soniclaw::core::{NoteExpression, NoteTarget};
+        use crate::core::{NoteExpression, NoteTarget};
         let p = mpe_params(false);
         let t = NoteTarget { note_id: -1, channel: -1, key: 57 };
         let ev = [

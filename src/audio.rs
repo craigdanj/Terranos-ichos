@@ -10,7 +10,7 @@
 use crate::dsp::{build_engine, shared::Shared, TapConsumer};
 use crate::params::Params;
 use crate::wavetables::Bank;
-use soniclaw::core::{Event, MidiMessage, ProcessSpec};
+use crate::core::{Event, MidiMessage, ProcessSpec};
 use soniclaw::device::{event_channel, EventSender, OutputHost, Telemetry};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

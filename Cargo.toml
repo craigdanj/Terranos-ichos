@@ -1,19 +1,19 @@
 [package]
 name = "terranos"
 version = "0.1.0"
-edition = "2021"
-description = "Terranos — a polyphonic wavetable synthesizer built on Soniclaw (audio) and crug (UI)"
+edition = "2024"
+description = "Terranos — a polyphonic wavetable synthesizer built on Ichos (audio, plugins) and crug (UI)"
 license = "MIT"
 default-run = "terranos"
 
-# Stand-alone project (not part of the Soniclaw or crug workspaces).
-# `plugin/` builds the CLAP plugin from the same library.
+# Stand-alone project (not part of the Ichos or crug workspaces).
 [workspace]
-members = ["plugin"]
 
 [lib]
 name = "terranos"
 path = "src/lib.rs"
+# cdylib: the CLAP/VST3 plugin (`cargo ichos bundle`); rlib: the app and tests.
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "terranos"
@@ -25,15 +25,17 @@ default = ["standalone"]
 # The crug interface (shared by the app and the plugin).
 gui = ["dep:crug", "dep:egui", "dep:rfd"]
 # The desktop app: window, audio devices and MIDI input.
-standalone = ["gui", "dep:eframe", "soniclaw/native", "soniclaw/midi-input"]
+standalone = ["gui", "dep:eframe", "ichos/standalone"]
+# The CLAP and VST3 plugin entry points.
+plugin = ["gui", "ichos/clap", "ichos/vst3", "ichos/egui"]
 
 [dependencies]
-soniclaw = { path = "../Soniclaw/crates/soniclaw" }
+ichos = { path = "../Ichos/crates/ichos", default-features = false, features = ["io"] }
 crug = { path = "../crug", optional = true }
 egui = { version = "0.38", optional = true }
 eframe = { version = "0.38", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 rfd = { version = "0.18", optional = true, default-features = false, features = ["xdg-portal"] }
-rtrb = "=0.3.5"
+rtrb = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -44,3 +46,11 @@ opt-level = 2
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[package.metadata.ichos]
+name = "Terranos"
+id = "audio.terranos.synth"
+vendor = "Terranos"
+au-type = "aumu"
+au-subtype = "Trns"
+au-manufacturer = "Trns"

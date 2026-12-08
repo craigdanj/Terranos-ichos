@@ -1,8 +1,7 @@
 //! Every user-facing control is a Soniclaw [`Parameter`]: an atomic value the UI
 //! writes and the audio thread reads once per block, with no locks.
 
-use soniclaw::core::{Error, Parameter, ParameterInfo};
-use soniclaw::dsp::{AutomatedEffect, EffectKind};
+use crate::core::{Error, Parameter, ParameterInfo};
 use std::sync::Arc;
 
 pub type P = Arc<Parameter>;
@@ -168,19 +167,10 @@ pub const DEFAULT_CHORD: u32 = 0b1001_0001;
 
 pub const NFX: usize = 8;
 pub const FX_NAMES: [&str; NFX] = ["DRIVE", "CHORUS", "PHASER", "DELAY", "REVERB", "EQ", "COMP", "FILTER"];
-/// Soniclaw effect behind each unit (only CHORUS, PHASER and REVERB use one;
-/// the others are Terranos's own, see `dsp::fx`).
-pub const FX_KINDS: [EffectKind; NFX] = [
-    EffectKind::Drive,
-    EffectKind::Chorus,
-    EffectKind::Phaser,
-    EffectKind::Delay,
-    EffectKind::FdnReverb,
-    EffectKind::Eq,
-    EffectKind::Compressor,
-    EffectKind::StateVariable,
-];
 pub const FX_DRIVE: usize = 0;
+pub const FX_CHORUS: usize = 1;
+pub const FX_PHASER: usize = 2;
+pub const FX_REVERB: usize = 4;
 pub const FX_DELAY: usize = 3;
 pub const FX_EQ: usize = 5;
 pub const FX_COMP: usize = 6;
@@ -570,9 +560,32 @@ impl Params {
                 ];
                 continue;
             }
-            let e = AutomatedEffect::new(FX_KINDS[i], FX_PREFIX[i])?;
-            *slot = e.parameters().to_vec();
-            a.extend(slot.iter().cloned());
+            // chorus, phaser and reverb (ichos-dsp, see dsp::fx)
+            *slot = match i {
+                FX_CHORUS => vec![
+                    p(a, "fx.chorus.rate_hz", "Rate", 0.02, 8.0, 0.7, "Hz")?,
+                    p(a, "fx.chorus.depth_ms", "Depth", 0.0, 12.0, 3.0, "ms")?,
+                    p(a, "fx.chorus.mix", "Mix", 0.0, 1.0, 0.15, "")?,
+                    p(a, "fx.chorus.voices", "Voices", 1.0, 4.0, 2.0, "")?,
+                    p(a, "fx.chorus.delay_ms", "Delay", 5.0, 30.0, 15.0, "ms")?,
+                    p(a, "fx.chorus.feedback", "Feedback", -0.9, 0.9, 0.0, "")?,
+                ],
+                FX_PHASER => vec![
+                    p(a, "fx.phaser.rate_hz", "Rate", 0.05, 5.0, 0.3, "Hz")?,
+                    p(a, "fx.phaser.depth", "Depth", 0.0, 1.0, 0.7, "")?,
+                    p(a, "fx.phaser.feedback", "Feedback", -0.8, 0.8, 0.3, "")?,
+                    p(a, "fx.phaser.mix", "Mix", 0.0, 1.0, 0.5, "")?,
+                    p(a, "fx.phaser.stages", "Stages", 1.0, 6.0, 3.0, "")?,
+                ],
+                _ => vec![
+                    p(a, "fx.reverb.rt60", "Decay", 0.1, 15.0, 2.0, "s")?,
+                    p(a, "fx.reverb.mix", "Mix", 0.0, 1.0, 0.25, "")?,
+                    p(a, "fx.reverb.damping_hz", "Damping", 500.0, 16000.0, 6000.0, "Hz")?,
+                    p(a, "fx.reverb.predelay_ms", "Predelay", 0.0, 200.0, 15.0, "ms")?,
+                    p(a, "fx.reverb.diffusion", "Diffusion", 0.0, 1.0, 0.7, "")?,
+                    p(a, "fx.reverb.modulation", "Modulation", 0.0, 1.0, 0.3, "")?,
+                ],
+            };
         }
         let fx_order = (0..NFX)
             .map(|i| p(a, &format!("fx.order{}", i + 1), "FX order", 0.0, (NFX - 1) as f32, DEFAULT_FX_ORDER[i] as f32, ""))
@@ -581,7 +594,7 @@ impl Params {
         let fx_targets: Vec<(usize, usize)> = (0..NFX)
             .flat_map(|i| {
                 let f = &fx[i];
-                (0..f.len()).filter(move |&j| !f[j].info().id.ends_with(".type")).map(move |j| (i, j))
+                (0..f.len()).filter(move |&j| !is_stepped_fx(f[j].info().id)).map(move |j| (i, j))
             })
             .collect();
         let fx_mod = (0..FX_MOD_SLOTS)
@@ -817,4 +830,10 @@ mod tests {
             }
         }
     }
+}
+
+/// Effect settings that pick a mode or count rather than a continuous value
+/// (not offered as modulation targets).
+pub fn is_stepped_fx(id: &str) -> bool {
+    [".type", ".voices", ".stages"].iter().any(|s| id.ends_with(s))
 }

@@ -10,7 +10,7 @@
 //! effect modulation, the arpeggiator with scale and chord memory, MPE and
 //! note expressions, MIDI learn, host transport, and a wavetable-bank swap.
 
-use soniclaw::core::{Event, MidiMessage, NoteExpression, NoteTarget, ProcessSpec, Transport};
+use terranos::core::{Event, MidiMessage, NoteExpression, NoteTarget, ProcessSpec, Transport};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -75,7 +75,7 @@ fn note(ch: u8, n: u8, on: bool) -> MidiMessage {
 
 /// Run `blocks` blocks; `events(i)` gives each block's MIDI. Returns
 /// (allocations, frees) made while processing.
-fn run(engine: &mut soniclaw::engine::Engine, blocks: usize, frames: usize, mut events: impl FnMut(usize) -> Vec<Event>) -> (usize, usize) {
+fn run(engine: &mut terranos::dsp::Engine, blocks: usize, frames: usize, mut events: impl FnMut(usize) -> Vec<Event>) -> (usize, usize) {
     let mut buf = vec![0.0f32; frames * 2];
     let (a0, f0) = (ALLOCS.load(Ordering::Relaxed), FREES.load(Ordering::Relaxed));
     for i in 0..blocks {

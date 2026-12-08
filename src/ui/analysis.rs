@@ -1,7 +1,7 @@
 //! UI-side analysis of the audio tap: spectrum, scope, vectorscope, meters.
 
 use crate::dsp::{shared::Shared, TapConsumer};
-use soniclaw::dsp::advanced::spectral::{Complex32, FftProcessor};
+use ichos::dsp::{Complex32, Fft as FftProcessor};
 use std::f32::consts::TAU;
 
 const HISTORY: usize = 4096;
