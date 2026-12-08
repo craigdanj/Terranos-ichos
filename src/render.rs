@@ -474,21 +474,18 @@ mod tests {
     fn oversampling_removes_aliasing_from_fm() {
         let open = [("f1.cutoff", 20_000.0), ("f1.type", 1.0), ("fx.delay.on", 0.0), ("fx.reverb.on", 0.0), ("amp.s", 1.0)];
         let f0 = 440.0 * 2f32.powf((96.0 - 69.0) / 12.0); // C7, 2093 Hz
-        for (name, extra) in [
-            // (warp modes have their own tests below: `check_warp`)
-            ("FM", vec![("eng1.type", ENG_FM as f32), ("eng1.fm_ratio", 4.0), ("eng1.warp", 0.7)]),
-        ] {
-            let at = |q: f32| {
-                let mut set: Vec<(&str, f32)> = open.to_vec();
-                set.extend(extra.iter().copied());
-                set.push(("voice.quality", q));
-                inharmonic_db(&render_note(&set, 96, 80, |_, _| {}), f0)
-            };
-            let (x1, x2, x4) = (at(0.0), at(1.0), at(2.0));
-            eprintln!("{name}: aliasing 1× {x1:.1} dB, 2× {x2:.1} dB, 4× {x4:.1} dB");
-            assert!(x2 < x1 - 10.0, "{name}: 2× should cut aliasing by >10 dB ({x1:.1} → {x2:.1})");
-            assert!(x4 < x2 - 2.0, "{name}: 4× should be cleaner still ({x2:.1} → {x4:.1})");
-        }
+        // (warp modes have their own tests below: `check_warp`)
+        let fm = [("eng1.type", ENG_FM as f32), ("eng1.fm_ratio", 4.0), ("eng1.warp", 0.7)];
+        let at = |q: f32| {
+            let mut set: Vec<(&str, f32)> = open.to_vec();
+            set.extend(fm);
+            set.push(("voice.quality", q));
+            inharmonic_db(&render_note(&set, 96, 80, |_, _| {}), f0)
+        };
+        let (x1, x2, x4) = (at(0.0), at(1.0), at(2.0));
+        eprintln!("FM: aliasing 1× {x1:.1} dB, 2× {x2:.1} dB, 4× {x4:.1} dB");
+        assert!(x2 < x1 - 10.0, "FM: 2× should cut aliasing by >10 dB ({x1:.1} → {x2:.1})");
+        assert!(x4 < x2 - 2.0, "FM: 4× should be cleaner still ({x2:.1} → {x4:.1})");
         // plain wavetables don't need it: oversampling isn't used, and they're clean
         let plain = inharmonic_db(&render_note(&[("f1.cutoff", 20_000.0), ("f1.type", 1.0), ("fx.delay.on", 0.0), ("fx.reverb.on", 0.0), ("eng1.pos", 0.66)], 96, 80, |_, _| {}), f0);
         // (what's left is table interpolation error, not aliasing from warp/FM)
