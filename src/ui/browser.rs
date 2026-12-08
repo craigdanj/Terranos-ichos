@@ -1,4 +1,4 @@
-//! The preset browser: search, tag filters, favourites and the "random
+//! The preset browser: search, favourites and the "random
 //! sound" dice.
 
 use super::col;
@@ -10,7 +10,6 @@ use egui::{pos2, vec2, Color32, Response, Sense, Stroke, Ui};
 pub struct Browser {
     pub open: bool,
     pub query: String,
-    pub tags: Vec<String>,
     pub fav_only: bool,
     /// Put the cursor in the search box when the window opens.
     pub focus: bool,
@@ -100,28 +99,10 @@ impl Browser {
                         }
                     }
                 });
-                // tag chips
-                let tags = presets::all_tags(list);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                    for t in &tags {
-                        let mut on = self.tags.contains(t);
-                        if ui.toggle_value(&mut on, egui::RichText::new(t).small()).clicked() {
-                            if on {
-                                self.tags.push(t.clone());
-                            } else {
-                                self.tags.retain(|x| x != t);
-                            }
-                        }
-                    }
-                    if !self.tags.is_empty() && ui.small_button("clear tags").clicked() {
-                        self.tags.clear();
-                    }
-                });
                 ui.separator();
                 let vis = self.visible(list, favs);
                 ui.label(egui::RichText::new(format!("{} of {} presets", vis.len(), list.len())).small().weak());
-                egui::ScrollArea::vertical().max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(ui.available_height()).auto_shrink([false, true]).show(ui, |ui| {
                     let mut last_cat = "";
                     for &i in &vis {
                         let p = &list[i];
@@ -144,7 +125,7 @@ impl Browser {
                         });
                     }
                     if vis.is_empty() {
-                        ui.label(egui::RichText::new("Nothing matches. Clear the search or the tags.").weak());
+                        ui.label(egui::RichText::new("Nothing matches. Clear the search.").weak());
                     }
                 });
             });
@@ -155,7 +136,7 @@ impl Browser {
         pick
     }
 
-    /// Indices of the presets that pass the search, tags and favourites
+    /// Indices of the presets that pass the search and favourites
     /// filters, grouped by category in the list's own order.
     pub fn visible(&self, list: &[Preset], favs: &Favourites) -> Vec<usize> {
         let mut cats: Vec<&str> = vec![];
@@ -170,7 +151,7 @@ impl Browser {
             })
             .filter(|&i| {
                 let p = &list[i];
-                presets::matches(p, &self.query, &self.tags) && (!self.fav_only || favs.contains(p))
+                presets::matches(p, &self.query, &[]) && (!self.fav_only || favs.contains(p))
             })
             .collect()
     }
@@ -194,13 +175,9 @@ mod tests {
         assert_eq!(b.visible(&list, &favs), vec![fm[0]]);
         b.fav_only = false;
         b.query.clear();
-        b.tags = vec!["bass".into()];
-        assert!(b.visible(&list, &favs).is_empty(), "\"bass\" is a category, not a tag");
-        b.tags = vec!["dark".into()];
-        let dark = b.visible(&list, &favs);
-        assert!(!dark.is_empty() && dark.iter().all(|&i| list[i].tags.contains(&"dark".to_string())));
+        let all = b.visible(&list, &favs);
         // grouped by category
-        let cats: Vec<&str> = dark.iter().map(|&i| list[i].category.as_str()).collect();
+        let cats: Vec<&str> = all.iter().map(|&i| list[i].category.as_str()).collect();
         let mut seen = vec![];
         for c in cats {
             if seen.last() != Some(&c) {
