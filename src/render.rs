@@ -471,12 +471,11 @@ mod tests {
     }
 
     #[test]
-    fn oversampling_removes_aliasing_from_warp_and_fm() {
+    fn oversampling_removes_aliasing_from_fm() {
         let open = [("f1.cutoff", 20_000.0), ("f1.type", 1.0), ("fx.delay.on", 0.0), ("fx.reverb.on", 0.0), ("amp.s", 1.0)];
         let f0 = 440.0 * 2f32.powf((96.0 - 69.0) / 12.0); // C7, 2093 Hz
         for (name, extra) in [
-            ("SYNC warp", vec![("eng1.warp_mode", 2.0), ("eng1.warp", 0.6), ("eng1.pos", 0.66)]),
-            ("BEND warp", vec![("eng1.warp_mode", 1.0), ("eng1.warp", 0.8), ("eng1.pos", 0.66)]),
+            // (warp modes have their own tests below: `check_warp`)
             ("FM", vec![("eng1.type", ENG_FM as f32), ("eng1.fm_ratio", 4.0), ("eng1.warp", 0.7)]),
         ] {
             let at = |q: f32| {
@@ -536,7 +535,7 @@ mod tests {
 
     #[test]
     fn bend_warp_is_band_limited() {
-        check_warp("BEND", 1.0, &[(0.3, [-38.0, -45.0, -53.0]), (0.8, [-21.0, -33.0, -42.0])]);
+        check_warp("BEND", 1.0, &[(0.3, [-55.0, -50.0, -47.0]), (0.8, [-43.0, -62.0, -57.0])]);
     }
 
     #[test]
