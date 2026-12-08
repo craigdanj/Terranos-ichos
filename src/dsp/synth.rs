@@ -1077,8 +1077,11 @@ impl TerranosSynth {
                     to.minc[e][u] = inc * c.ratio[e];
                     to.gl[e][u] = a.cos() * g;
                     to.gr[e][u] = a.sin() * g;
-                    // the oversampled rate keeps more of each table's harmonics
-                    mip[e][u] = bank.level_for(hz * sync * fm_bw, sr * os as f32);
+                    // the oversampled rate keeps more of each table's harmonics, except
+                    // under hard sync: harmonics the slave can't play audibly anyway only
+                    // add curvature to each reset, which aliases
+                    let rate = if sync > 1.0 { sr } else { sr * os as f32 };
+                    mip[e][u] = bank.level_for(hz * sync * fm_bw, rate);
                 }
             }
             let key = v.pitch - 60.0;
@@ -1164,7 +1167,14 @@ impl TerranosSynth {
                                         }
                                         _ => ph,
                                     };
-                                    bank.read(c.table[e], x, pos, mip[e][u])
+                                    let read = |x: f32| bank.read(c.table[e], x, pos, mip[e][u]);
+                                    let mut s = read(x);
+                                    if mode == 2 {
+                                        // hard sync resets the slave at each master cycle:
+                                        // smooth the jump (and the kink) it leaves
+                                        s += warp_edge(|p| read((p * sync).fract()), ph, inc, 1.0, 0.0);
+                                    }
+                                    s
                                 }
                             };
                             l += s * k.gl[e][u];
@@ -1250,6 +1260,27 @@ impl TerranosSynth {
             }
         }
     }
+}
+
+/// Band-limiting correction for an edge in a phase-warped wavetable: `g` is
+/// the warped waveform over its phase, and the edge sits between `before`
+/// (approached from below) and `after` (the same point, from above; they differ
+/// at the wrap, 1 and 0). `ph` and `dt` are the oscillator's phase and
+/// increment. The jump and the change of slope come from `g` itself, so this
+/// works for any table and any warp.
+#[inline]
+fn warp_edge(g: impl Fn(f32) -> f32, ph: f32, dt: f32, before: f32, after: f32) -> f32 {
+    let t = ph - after;
+    let t = t - t.floor();
+    let dt = dt.clamp(1e-6, 0.5);
+    if t >= dt && t <= 1.0 - dt {
+        return 0.0;
+    }
+    // slopes either side (near-tangent chords)
+    let h = 2e-4;
+    let (b, a) = (g(before), g(after));
+    let slope = ((g(after + h) - a) - (b - g(before - h))) * (dt / h);
+    edge_residual(t, dt, a - b, slope)
 }
 
 impl AudioProcessor for TerranosSynth {

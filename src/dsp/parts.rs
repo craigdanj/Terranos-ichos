@@ -398,6 +398,26 @@ fn poly_blep(t: f32, dt: f32) -> f32 {
     }
 }
 
+/// Band-limiting residual for an edge in a waveform: a jump of `step` in its
+/// value and of `slope` in its slope (per sample), at phase 0. `t` is the
+/// phase (0..1) and `dt` the phase increment per sample. Add it to the naive
+/// waveform: it replaces the edge with one smoothed over the sample either
+/// side (integrated quadratic B-spline: polyBLEP for the step, polyBLAMP for
+/// the slope).
+#[inline]
+pub fn edge_residual(t: f32, dt: f32, step: f32, slope: f32) -> f32 {
+    let dt = dt.clamp(1e-6, 0.5);
+    let (x, sign) = if t < dt {
+        (1.0 - t / dt, -1.0)
+    } else if t > 1.0 - dt {
+        (1.0 + (t - 1.0) / dt, 1.0)
+    } else {
+        return 0.0;
+    };
+    let x2 = x * x;
+    sign * 0.5 * step * x2 + slope * x2 * x * (1.0 / 6.0)
+}
+
 /// Virtual-analog oscillator. `shape` morphs triangle → saw (0..0.5) → pulse
 /// (0.5..1); `pw` is the pulse width (0.05..0.5). Saw and pulse edges are
 /// smoothed with PolyBLEP; the pulse's DC offset is removed.
