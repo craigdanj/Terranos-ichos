@@ -46,17 +46,15 @@ inside a DAW, with the same interface in all of them.
 
 ### Requirements
 
-* Rust 1.100 or newer (Soniclaw's minimum). With an older toolchain, add
-  `--ignore-rust-version` to the cargo commands below.
-* The `Soniclaw` and `crug` folders next to the `Terranos` folder:
+* Rust 1.85 or newer.
+* The `Ichos` and `crug` folders next to this one:
 
 ```
 projects/
-├── Soniclaw/
+├── Ichos/
 ├── crug/
-└── Terranos/
-    ├── src/        the engine, interface and desktop app
-    └── plugin/     the CLAP plugin
+└── Terranos-Ichos/
+    ├── src/        the engine, interface, desktop app and plugin
 ```
 
 ### Launch the desktop app
@@ -1426,46 +1424,35 @@ instrument, with the full interface. Which one to use depends on your host:
 | **VST3** | Ableton Live, Cubase, FL Studio, Studio One, REAPER, Bitwig Studio | macOS, Linux, Windows |
 | **AU** | Logic Pro, GarageBand, Ableton Live, MainStage | macOS only |
 
-The three are the same plugin: the VST3 and AU versions wrap the CLAP version
-using the open-source **clap-wrapper** project, so sounds, presets and
+The three are the same plugin, built by Ichos (the AU wraps the CLAP version
+with the open-source **clap-wrapper** project), so sounds, presets and
 behaviour are identical. Pro Tools (AAX) isn't supported.
 
 ### Build and install
 
-**All formats** (needs CMake 3.21 or newer, a C++ compiler — on macOS the
-Xcode command-line tools — and an internet connection the first time, to
-download the CLAP, VST3 and Audio Unit SDKs):
+Install the Ichos bundler once, from this folder:
 
 ```bash
-./plugin/build-formats.sh
+cargo install --path ../Ichos/crates/cargo-ichos
 ```
 
-It builds CLAP + VST3 (+ AU on macOS) in release mode and installs them:
+Then:
+
+```bash
+cargo ichos install terranos --release
+```
+
+builds CLAP and VST3 (and AU on macOS; that needs CMake and the Xcode
+command-line tools) and installs them:
 
 | System | Installed to |
 |---|---|
 | macOS | `~/Library/Audio/Plug-Ins/CLAP/Terranos.clap`, `…/VST3/Terranos.vst3`, `…/Components/Terranos.component` |
 | Linux | `~/.clap/Terranos.clap`, `~/.vst3/Terranos.vst3` |
+| Windows | `%COMMONPROGRAMFILES%\CLAP`, `%COMMONPROGRAMFILES%\VST3` |
 
-On macOS the script signs the bundles for local use and refreshes the Audio
-Unit list. To check the AU, run `auval -v aumu Trns Trrn` (it should end with
-*AU VALIDATION SUCCEEDED*).
-
-Use `./plugin/build-formats.sh --no-install` to build only; the bundles are in
-`target/wrapper/plugins/`.
-
-**CLAP only** (quicker, needs only Rust):
-
-```bash
-./plugin/bundle.sh
-```
-
-**Windows:** from a Developer PowerShell in the `Terranos` folder run
-`cmake -S plugin/wrapper -B target/wrapper -DTERRANOS_FORMATS="CLAP;VST3"` and
-`cmake --build target/wrapper --config Release`, then copy
-`target\wrapper\plugins\VST3\Terranos.vst3` to
-`C:\Program Files\Common Files\VST3` and `…\CLAP\Terranos.clap` to
-`C:\Program Files\Common Files\CLAP`.
+`cargo ichos bundle terranos --release` builds without installing (the bundles
+are in `target/bundled/`). On macOS, check the AU with `auval -v aumu Trns Trrn`.
 
 Then rescan plugins in your host and add **Terranos** (vendor Terranos) to an
 instrument track.

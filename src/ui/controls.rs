@@ -1,4 +1,4 @@
-//! crug widgets bound to Soniclaw parameters.
+//! crug widgets bound to Terranos parameters.
 //!
 //! crug controls edit plain `f32`s; these helpers read the atomic parameter,
 //! show the widget and write back only when the user changed it.

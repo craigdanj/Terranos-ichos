@@ -5,7 +5,7 @@
 //! harmonics and is resampled to the smallest power-of-two length that still
 //! holds them. At play time the oscillator picks the level whose highest
 //! harmonic stays below 0.45 × the sample rate, so tables never alias on
-//! static playback. Spectra are computed with Soniclaw's FFT.
+//! static playback. Spectra are computed with the Ichos FFT.
 
 use crate::core::Error;
 use ichos::dsp::{Complex32, Fft as FftProcessor};

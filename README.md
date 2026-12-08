@@ -1,7 +1,7 @@
 # Terranos
 
 A polyphonic **wavetable synthesizer**, as a desktop app and a **CLAP, VST3 and AU plugin**.
-Audio runs on **Soniclaw**; the interface is built with **crug**.
+Audio and plugin formats come from **Ichos**; the interface is built with **crug**.
 
 ![Synth page](docs/synth.png)
 
@@ -13,11 +13,9 @@ Terranos expects to sit next to its two libraries:
 
 ```
 projects/
-├── Soniclaw/
+├── Ichos/
 ├── crug/
-└── Terranos/      ← this folder
-    ├── src/       engine, interface, desktop app
-    └── plugin/    CLAP plugin
+└── Terranos-Ichos/   ← this folder: engine, interface, app and plugin
 ```
 
 ```bash
@@ -27,8 +25,8 @@ cargo run --release -- --device 1 --midi 0
 cargo run --release -- --preset "Arp Sequence" --page arp
 cargo run --release -- --render demo.wav --preset "FM Tine Piano"   # offline, no hardware
 
-./plugin/build-formats.sh                # build + install CLAP, VST3 and AU (macOS/Linux)
-./plugin/bundle.sh                       # CLAP only, Rust only (quicker)
+cargo ichos bundle terranos --release --format clap,vst3,au   # plugin bundles in target/bundled
+cargo ichos install terranos --release   # build and install them for your DAWs
 ```
 
 Play with the on-screen keyboard, a MIDI controller, or the computer keyboard
@@ -51,7 +49,7 @@ window (Ctrl on Windows and Linux).
 | **2 engines** | Each **WAVE**, **ANALOG**, **FM** or **SAMPLE**. WAVE: 12 factory tables × 32 frames plus up to 16 imported, smooth position morphing, warp modes Bend, Sync and Mirror. ANALOG: PolyBLEP triangle → saw → pulse morph with PWM. FM: wavetable carrier phase-modulated by a sine at 16 ratios. SAMPLE: a sampler (start, loop, root note) or a granular player (grain size, density, spray, scan/time-stretch, pitch jitter, stereo width; up to 24 Hann-windowed grains per voice) over 4 built-in recordings or your own `.wav`s in `~/.terranos/samples`. All: coarse/fine tune, level, pan, **unison** up to 7 voices with detune and stereo spread |
 | **Wavetable editor** | Draw frames, edit the first 32 harmonics, morph key frames into a smooth table, or turn a recording into a table by spectral analysis (YIN pitch tracking, per-harmonic amplitude and phase over a 4-cycle Hann window, phases aligned to the fundamental, resynthesised by inverse FFT); saved as wavetable `.wav`s and band-limited like the factory tables |
 | **Wavetable import** | `.wav` files (frame size from a `clm` chunk, 2048-sample frames, or single cycles), drag-and-drop or file dialog; kept in `~/.terranos/wavetables`; swapped into the running engine without locks |
-| **Anti-aliasing** | Every frame is stored as per-octave band-limited mip levels built with Soniclaw's FFT; the oscillator picks the level whose top harmonic stays below 0.45 × sample rate (FM widens the choice to cover its sidebands). Warp modes and FM run **2× or 4× oversampled** (half-band FIR decimators, flat to 19 kHz, > 74 dB rejection), cutting their aliasing by 12–45 dB |
+| **Anti-aliasing** | Every frame is stored as per-octave band-limited mip levels built with the Ichos FFT; the oscillator picks the level whose top harmonic stays below 0.45 × sample rate (FM widens the choice to cover its sidebands). Warp modes and FM run **2× or 4× oversampled** (half-band FIR decimators, flat to 19 kHz, > 74 dB rejection), cutting their aliasing by 12–45 dB |
 | **Smoothness** | Knob values glide (8 ms); every control value is ramped per sample between 32-frame modulation updates; stolen voices fade out over 4 ms; a 5 Hz DC blocker per voice |
 | **Noise** | White noise layer |
 | **2 filters** | State-variable (TPT) LP24 / LP12 / BP / HP / Notch, plus a zero-delay-feedback 4-pole **ladder** with saturating, self-oscillating resonance; drive and key tracking; serial, parallel or F1-only routing |
@@ -137,15 +135,14 @@ alone.
 | `src/dsp/delay.rs` | Ping-pong delay with tempo sync |
 | `src/dsp/mod.rs` | Engine graph: synth → FX rack → master + UI tap |
 | `src/dsp/shared.rs` | Lock-free audio ↔ UI telemetry and the wavetable-bank hand-off |
-| `src/params.rs` | Every parameter (Soniclaw `Parameter` atomics), matrix layout, tempo divisions |
-| `src/audio.rs` | Soniclaw `OutputHost`, preview-mode thread, MIDI input (desktop app) |
+| `src/params.rs` | Every parameter (atomic `Parameter`s), matrix layout, tempo divisions |
+| `src/core.rs` | The engine's buffer, processor, event and parameter types |
+| `src/plugin.rs` | Terranos as an Ichos plugin: events, transport, saved state; CLAP/VST3 exports |
 | `src/presets.rs` | Factory presets, JSON save/load, search, favourites, randomiser |
 | `src/library.rs` | The preset library (36 sounds) |
-| `src/ui/` | crug interface: pages, parameter-bound controls, analysis, undo history (`history.rs`); `standalone.rs` and `settings.rs` are the desktop window and its saved settings |
-| `plugin/src/lib.rs` | CLAP entry, params, state, ports, processing |
-| `plugin/src/gui.rs` | CLAP gui extension and the plugin's interface host |
-| `plugin/src/editor/` | egui 0.38 ↔ baseview window glue |
-| `plugin/wrapper/` | CMake project: CLAP/VST3/AU bundles via clap-wrapper |
+| `src/ui/` | crug interface: pages, parameter-bound controls, analysis, undo history (`history.rs`); `standalone.rs` (the desktop window, playing through an Ichos `Session`) and `settings.rs` (its saved settings) |
+| `src/ui/plugin_editor.rs` | The plugin editor (Ichos egui window) |
+| `src/ui/plugin_host.rs` | What the interface needs from a running instance |
 
 **Real-time rules:** the audio callback never allocates, locks or does I/O. The
 UI writes parameters, which are atomic; notes travel through bounded SPSC
@@ -156,18 +153,19 @@ only, the old bank being freed on the UI thread.
 ## Tests
 
 ```bash
-cargo test --workspace
+cargo test --release
 ```
 
 The tests cover aliasing at 1×/2×/4× (measured by FFT), knob glides, click-free voice stealing, the ladder filter and decimators, undo/redo, MIDI learn, saved settings, the wavetable bank and WAV import, the envelope, filter and
 analog oscillator, parameter IDs, preset round-trips, arpeggiator modes,
 timing, swing and latch, synced LFOs, the three engine types, swapping banks
 in a running engine, an offline render of **every factory preset**, and the
-plugin driven through the CLAP ABI (parameters, notes, host tempo, state).
+plugin rendered through Ichos with its state saved and restored. Check the
+built plugin with `clap-validator validate Terranos.clap`.
 
 ## Notes
 
-* Soniclaw declares Rust 1.100. With an older toolchain, build with
-  `--ignore-rust-version`.
-* Terranos doesn't use Soniclaw's `ui` feature: crug (egui 0.38) provides the
-  interface, so no second egui version is pulled in.
+* The chorus, phaser and reverb are Ichos's effects (multi-voice chorus,
+  2–12 stage phaser, FDN reverb with frequency-dependent decay); chorus voices,
+  delay and feedback and the phaser's stage count are new settings.
+* Install the bundler with `cargo install --path ../Ichos/crates/cargo-ichos`.

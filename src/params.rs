@@ -1,4 +1,4 @@
-//! Every user-facing control is a Soniclaw [`Parameter`]: an atomic value the UI
+//! Every user-facing control is a [`Parameter`]: an atomic value the UI
 //! writes and the audio thread reads once per block, with no locks.
 
 use crate::core::{Error, Parameter, ParameterInfo};
@@ -285,7 +285,7 @@ pub struct Params {
     pub volume: P,
     pub wheel: P,
     pub fx_on: [P; NFX],
-    /// Parameters owned by Soniclaw's `AutomatedEffect`s, one list per FX slot.
+    /// Each effect unit's settings, one list per FX slot.
     pub fx: [Vec<P>; NFX],
     /// `fx.order1..8`: which unit runs in each position.
     pub fx_order: Vec<P>,
