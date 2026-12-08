@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 412 120" width="412" height="120">
+  <title>TERRANOS</title>
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9DB8FF"/>
+      <stop offset="1" stop-color="#5A7BF0"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <g font-family="Avenir Next, Montserrat, Helvetica Neue, Arial, sans-serif" font-weight="600" font-size="56" letter-spacing="9" fill="#E9ECF3">
+    <text x="20" y="80">TERRAN</text>
+    <text x="357" y="80">S</text>
+  </g>
+  <!-- the O: a blue ring with one wavetable cycle running through it -->
+  <g transform="translate(322 60)">
+    <circle r="20" fill="none" stroke="#6E96FF" stroke-width="6" opacity="0.35" filter="url(#glow)"/>
+    <circle r="20" fill="none" stroke="url(#ring)" stroke-width="5"/>
+    <path d="M-15 0 C -10 -14, -4 -14, 0 0 S 10 14, 15 0" fill="none" stroke="#E9ECF3" stroke-width="3" stroke-linecap="round"/>
+  </g>
+</svg>
