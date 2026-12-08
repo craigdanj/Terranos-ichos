@@ -2,10 +2,13 @@
 //!
 //! Each table is a sequence of single-cycle frames. Every frame is stored as a
 //! set of band-limited "mip" levels — level *k* keeps at most `1023 >> k`
-//! harmonics and is resampled to the smallest power-of-two length that still
-//! holds them. At play time the oscillator picks the level whose highest
-//! harmonic stays below 0.45 × the sample rate, so tables never alias on
-//! static playback. Spectra are computed with the Ichos FFT.
+//! harmonics, stored with at least [`STORAGE`] samples per cycle of its
+//! highest harmonic (and never fewer than [`MIN_LEVEL_LEN`]). At play time the
+//! oscillator picks the level whose highest harmonic stays below 0.45 × the
+//! sample rate, and reads it with 4-point cubic interpolation. Fine storage and
+//! cubic reads together keep interpolation images (aliasing) below about
+//! −80 dB on every factory table from C2 up, where linear reads of 4× storage
+//! reached −28 dB. Spectra are computed with the Ichos FFT.
 
 use crate::core::Error;
 use ichos::dsp::{Complex32, Fft as FftProcessor};
@@ -20,6 +23,11 @@ pub const FRAMES: usize = 32;
 /// Points per frame kept for the UI's 3-D view.
 pub const DISPLAY_LEN: usize = 128;
 const TOP_HARMONIC: usize = FRAME_LEN / 2 - 1;
+/// Samples stored per cycle of a level's highest harmonic (at least).
+const STORAGE: usize = 16;
+/// Shortest stored level: the high-note levels have few harmonics, but cubic
+/// reads still need many samples per cycle of them.
+const MIN_LEVEL_LEN: usize = 512;
 
 struct Level {
     data: Vec<f32>,
@@ -83,14 +91,18 @@ impl Bank {
     }
 }
 
+/// 4-point, 3rd-order Lagrange interpolation over the level's cycle.
 #[inline]
 fn read_level(l: &Level, phase: f32) -> f32 {
-    let len = l.data.len();
-    let pos = phase * len as f32;
-    let i = pos as usize & l.mask;
-    let j = (i + 1) & l.mask;
-    let f = pos - pos.floor();
-    l.data[i] + (l.data[j] - l.data[i]) * f
+    let pos = phase * l.data.len() as f32;
+    let i = pos as usize;
+    let t = pos - pos.floor();
+    let at = |k: usize| l.data[k & l.mask];
+    let (y0, y1, y2, y3) = (at(i.wrapping_sub(1)), at(i), at(i + 1), at(i + 2));
+    let c1 = y2 - y0 * (1.0 / 3.0) - y1 * 0.5 - y3 * (1.0 / 6.0);
+    let c2 = 0.5 * (y0 + y2) - y1;
+    let c3 = (y3 - y0) * (1.0 / 6.0) + 0.5 * (y1 - y2);
+    ((c3 * t + c2) * t + c1) * t + y1
 }
 
 /// A frame generator: `(frame position 0..1, phase 0..1) -> sample`.
@@ -276,7 +288,7 @@ impl Builder {
         }
         let sizes: Vec<usize> = harmonics
             .iter()
-            .map(|h| (h * 4).next_power_of_two().clamp(64, FRAME_LEN))
+            .map(|h| (h * STORAGE).next_power_of_two().clamp(MIN_LEVEL_LEN, FRAME_LEN))
             .collect();
         let ffts = sizes
             .iter()
@@ -647,6 +659,65 @@ mod tests {
             .map(|i| bank.read(12, i as f32 / 512.0, 0.5, 0).abs())
             .fold(0.0, f32::max);
         assert!(peak > 0.9 && peak < 1.05);
+    }
+
+    /// Worst aliasing (dB, 20 Hz–20 kHz) and worst loss of a kept harmonic
+    /// (dB) over every factory table, for a note played plainly at 48 kHz.
+    fn plain_playback(bank: &Bank, note: f64) -> (f64, f64) {
+        let (sr, n) = (48_000.0f64, 16_384usize);
+        // a fundamental exactly on an FFT bin, so the spectrum doesn't leak
+        let bin = (440.0 * 2f64.powf((note - 69.0) / 12.0) * n as f64 / sr).round() as usize;
+        let hz = bin as f64 * sr / n as f64;
+        let level = bank.level_for(hz as f32, sr as f32);
+        let mut fft = FftProcessor::new(n).unwrap();
+        let (mut alias, mut loss) = (f64::NEG_INFINITY, 0.0f64);
+        for (t, table) in bank.tables.iter().enumerate() {
+            for pos in [0.0, 0.5, 1.0] {
+                let mut y: Vec<Complex32> =
+                    (0..n).map(|i| Complex32::new(bank.read(t, (i as f64 * hz / sr).fract() as f32, pos, level), 0.0)).collect();
+                fft.forward(&mut y).unwrap();
+                let (mut h, mut o) = (0.0f64, 0.0f64);
+                for (k, c) in y.iter().enumerate().take(20_000 * n / 48_000).skip(1) {
+                    let e = c.norm_sqr() as f64;
+                    if k % bin == 0 { h += e } else { o += e }
+                }
+                alias = alias.max(10.0 * (o / h).log10());
+                if pos == 0.5 {
+                    continue; // between two frames: no single stored spectrum to compare with
+                }
+                // each stored harmonic (within 40 dB of the loudest) against the table
+                let l = &table.frames[(pos * (table.frames.len() - 1) as f32) as usize].levels[level];
+                let mut z: Vec<Complex32> = l.data.iter().map(|&v| Complex32::new(v, 0.0)).collect();
+                FftProcessor::new(l.data.len()).unwrap().forward(&mut z).unwrap();
+                let peak = (1..=bank.harmonics[level]).map(|k| z[k].norm()).fold(0.0, f32::max);
+                for k in (1..=bank.harmonics[level]).filter(|&k| z[k].norm() > peak * 0.01) {
+                    let ideal = z[k].norm() * n as f32 / l.data.len() as f32;
+                    loss = loss.min(20.0 * (y[k * bin].norm() / ideal).log10() as f64);
+                }
+            }
+        }
+        (alias, loss)
+    }
+
+    #[test]
+    fn plain_playback_is_clean_and_keeps_its_top_end() {
+        let bank = factory_bank().unwrap();
+        for (note, worst) in [(36.0, -76.0), (48.0, -86.0), (60.0, -86.0), (72.0, -86.0), (84.0, -86.0), (96.0, -86.0), (108.0, -86.0)] {
+            let (alias, loss) = plain_playback(&bank, note);
+            eprintln!("note {note}: aliasing {alias:.1} dB, top-end loss {loss:.2} dB");
+            assert!(alias < worst, "note {note}: aliasing {alias:.1} dB");
+            assert!(loss > -0.1, "note {note}: harmonics lose {loss:.2} dB");
+        }
+    }
+
+    #[test]
+    fn cubic_reads_hit_the_stored_samples() {
+        let bank = factory_bank().unwrap();
+        let l = &bank.tables[0].frames[0].levels[2];
+        for i in [0, 1, 17, l.data.len() - 1] {
+            let v = read_level(l, i as f32 / l.data.len() as f32);
+            assert!((v - l.data[i]).abs() < 1e-5, "sample {i}");
+        }
     }
 
     #[test]
