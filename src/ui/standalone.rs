@@ -1,12 +1,13 @@
 //! The desktop app: an eframe window around [`App`], with audio devices and MIDI.
 
+use super::plugin_host::PluginHost;
 use super::settings::{self, Settings};
 use super::{install_theme, App, Host};
-use crate::audio::Audio;
-use crate::dsp::shared::Shared;
 use crate::dsp::TapConsumer;
 use crate::params::Params;
+use crate::plugin::Terranos;
 use crate::wavetables::Bank;
+use ichos::standalone::{Session, SessionState};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -44,39 +45,72 @@ pub struct Options {
     pub notes: Vec<String>,
 }
 
-/// Device-backed host with the Audio & MIDI settings window.
+/// The audio session plus the Audio & MIDI settings window.
 struct DeviceHost {
-    audio: Audio,
+    inner: PluginHost,
+    session: Session<Terranos>,
     devices: Vec<String>,
     midi_ports: Vec<String>,
     /// The output and MIDI input the user chose, by name. Kept even while that
     /// device is unplugged, so it's used again next time it's there.
     wanted_output: Option<String>,
     wanted_midi: Option<String>,
+    status: String,
     scale: Scale,
+}
+
+impl DeviceHost {
+    /// (Re)starts audio on the wanted output, if it's connected, else the
+    /// system default; falls back to preview mode when there's no device.
+    fn start(&mut self, live: bool) {
+        let name = self.wanted_output.clone().filter(|n| self.devices.contains(n));
+        if !live {
+            self.session.start_preview();
+            self.status = "Preview mode (audio disabled)".into();
+            return;
+        }
+        match self.session.start(name.as_deref()) {
+            Ok(()) => {
+                if let SessionState::Live { device, sample_rate } = self.session.state() {
+                    self.status = format!("{device} · {sample_rate} Hz");
+                }
+            }
+            Err(e) => {
+                self.session.start_preview();
+                self.status = format!("No audio output ({e}) — preview mode");
+            }
+        }
+    }
+
+    fn connect_midi(&mut self) -> Option<String> {
+        let ports: Vec<String> =
+            self.wanted_midi.iter().filter(|m| self.midi_ports.contains(m)).cloned().collect();
+        let errors = self.session.connect_midi(&ports);
+        errors.first().map(|(name, e)| format!("MIDI {name}: {e}"))
+    }
 }
 
 impl Host for DeviceHost {
     fn note_on(&mut self, note: u8, velocity: u8) {
-        self.audio.note_on(note, velocity);
+        self.inner.note_on(note, velocity);
     }
     fn note_off(&mut self, note: u8) {
-        self.audio.note_off(note);
+        self.inner.note_off(note);
     }
     fn pitch_bend(&mut self, value: f32) {
-        self.audio.pitch_bend(value);
+        self.inner.pitch_bend(value);
     }
     fn panic(&mut self) {
-        self.audio.panic();
+        self.inner.panic();
     }
     fn tap(&mut self) -> Option<&mut TapConsumer> {
-        self.audio.tap.as_mut()
+        self.inner.tap()
     }
     fn sample_rate(&self) -> f64 {
-        self.audio.sample_rate
+        self.inner.sample_rate()
     }
     fn set_bank(&mut self, bank: Arc<Bank>) {
-        self.audio.set_bank(bank);
+        self.inner.set_bank(bank);
     }
     fn has_settings(&self) -> bool {
         true
@@ -86,73 +120,57 @@ impl Host for DeviceHost {
     }
     fn settings_ui(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let mut message = None;
-        let audio = &mut self.audio;
-        ui.label(egui::RichText::new(&audio.status).weak());
+        ui.label(egui::RichText::new(&self.status).weak());
         ui.add_space(6.0);
-        let current = audio
-            .device
-            .and_then(|i| self.devices.get(i).cloned())
-            .unwrap_or_else(|| "System default".into());
-        let mut pick: Option<Option<usize>> = None;
+        let current = self.wanted_output.clone().unwrap_or_else(|| "System default".into());
+        let mut pick: Option<Option<String>> = None;
         egui::ComboBox::from_label("Output")
             .selected_text(current)
             .width(260.0)
             .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(audio.device.is_none(), "System default")
-                    .clicked()
-                {
+                if ui.selectable_label(self.wanted_output.is_none(), "System default").clicked() {
                     pick = Some(None);
                 }
-                for (i, d) in self.devices.iter().enumerate() {
-                    if ui.selectable_label(audio.device == Some(i), d).clicked() {
-                        pick = Some(Some(i));
+                for d in &self.devices {
+                    if ui.selectable_label(self.wanted_output.as_ref() == Some(d), d).clicked() {
+                        pick = Some(Some(d.clone()));
                     }
                 }
             });
         if let Some(d) = pick {
-            self.wanted_output = d.and_then(|i| self.devices.get(i).cloned());
-            audio.start(d, true);
+            self.wanted_output = d;
+            self.start(true);
         }
-        let midi_name = audio
-            .midi_port
-            .and_then(|i| self.midi_ports.get(i).cloned())
-            .unwrap_or_else(|| "None".into());
-        let mut mpick: Option<Option<usize>> = None;
+        let midi_name = self.wanted_midi.clone().unwrap_or_else(|| "None".into());
+        let mut mpick: Option<Option<String>> = None;
         egui::ComboBox::from_label("MIDI input")
             .selected_text(midi_name)
             .width(260.0)
             .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(audio.midi_port.is_none(), "None")
-                    .clicked()
-                {
+                if ui.selectable_label(self.wanted_midi.is_none(), "None").clicked() {
                     mpick = Some(None);
                 }
-                for (i, d) in self.midi_ports.iter().enumerate() {
-                    if ui.selectable_label(audio.midi_port == Some(i), d).clicked() {
-                        mpick = Some(Some(i));
+                for d in &self.midi_ports {
+                    if ui.selectable_label(self.wanted_midi.as_ref() == Some(d), d).clicked() {
+                        mpick = Some(Some(d.clone()));
                     }
                 }
             });
         if let Some(m) = mpick {
-            self.wanted_midi = m.and_then(|i| self.midi_ports.get(i).cloned());
-            message = Some(match audio.connect_midi(m) {
-                Ok(()) => "MIDI connected".into(),
-                Err(e) => format!("MIDI: {e}"),
-            });
+            self.wanted_midi = m;
+            message = Some(self.connect_midi().unwrap_or_else(|| "MIDI input changed".into()));
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui.button("Restart audio").clicked() {
-                audio.start(audio.device, true);
+                self.start(true);
             }
             if ui.button("Refresh devices").clicked() {
-                self.devices = Audio::output_devices();
-                self.midi_ports = Audio::midi_ports();
+                self.devices = Session::<Terranos>::output_devices();
+                self.midi_ports = Session::<Terranos>::midi_inputs();
             }
             if ui.button("Panic (all notes off)").clicked() {
-                audio.panic();
+                self.inner.panic();
             }
         });
         ui.add_space(8.0);
@@ -206,40 +224,45 @@ struct Window {
 pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
     let remember = o.screenshot.is_none();
     let saved = if remember { Settings::load_from(&settings::path()) } else { Settings::default() };
-    let shared = Arc::new(Shared::default());
+    let synth = Terranos::new(o.params.clone(), o.bank.clone());
+    let handles = synth.handles();
+    let shared = handles.shared.clone();
     crate::presets::import_midi_map(&o.params, &shared, &saved.midi_map);
-    let devices = Audio::output_devices();
-    let midi_ports = Audio::midi_ports();
+    let devices = Session::<Terranos>::output_devices();
+    let midi_ports = Session::<Terranos>::midi_inputs();
     let mut notes = o.notes.clone();
-    // command-line choices win; otherwise use the saved devices if they're still there
-    let device = o.device.or_else(|| settings::find(&devices, &saved.output));
-    if o.device.is_none() && saved.output.is_some() && device.is_none() {
-        notes.push(format!("Saved output \"{}\" isn't connected; using the system default", saved.output.as_deref().unwrap_or("")));
-    }
-    let midi = o.midi.or_else(|| settings::find(&midi_ports, &saved.midi_input));
-    if o.midi.is_none() && saved.midi_input.is_some() && midi.is_none() {
-        notes.push(format!("Saved MIDI input \"{}\" isn't connected", saved.midi_input.as_deref().unwrap_or("")));
-    }
-    let preset = o.preset.clone().or_else(|| saved.preset.clone());
-    let mut audio = Audio::new(o.params.clone(), o.bank.clone(), shared.clone());
-    audio.start(device, !o.no_audio);
-    if midi.is_some() {
-        if let Err(e) = audio.connect_midi(midi) {
-            notes.push(format!("MIDI: {e}"));
-        }
-    }
-    // remember what was asked for: a command-line choice, else the saved name
+    // command-line choices win; otherwise the saved devices
     let wanted_output = match o.device {
         Some(i) => devices.get(i).cloned(),
         None => saved.output.clone(),
     };
+    if o.device.is_none() && saved.output.is_some() && settings::find(&devices, &saved.output).is_none() {
+        notes.push(format!("Saved output \"{}\" isn't connected; using the system default", saved.output.as_deref().unwrap_or("")));
+    }
     let wanted_midi = match o.midi {
         Some(i) => midi_ports.get(i).cloned(),
         None => saved.midi_input.clone(),
     };
+    if o.midi.is_none() && saved.midi_input.is_some() && settings::find(&midi_ports, &saved.midi_input).is_none() {
+        notes.push(format!("Saved MIDI input \"{}\" isn't connected", saved.midi_input.as_deref().unwrap_or("")));
+    }
+    let preset = o.preset.clone().or_else(|| saved.preset.clone());
     let scale = Scale::default();
     scale.set(saved.ui_scale.filter(|_| remember));
-    let host = DeviceHost { audio, devices, midi_ports, wanted_output, wanted_midi, scale: scale.clone() };
+    let mut host = DeviceHost {
+        inner: PluginHost::new(handles, false),
+        session: Session::new(synth),
+        devices,
+        midi_ports,
+        wanted_output,
+        wanted_midi,
+        status: String::new(),
+        scale: scale.clone(),
+    };
+    host.start(!o.no_audio);
+    if let Some(e) = host.connect_midi() {
+        notes.push(e);
+    }
     let mut app = App::new(o.params, o.bank, shared, Box::new(host), preset.as_deref(), true, o.page.as_deref());
     app.message = notes.join("; ");
     app.demo = o.demo;

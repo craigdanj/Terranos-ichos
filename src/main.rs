@@ -1,8 +1,10 @@
 //! Terranos — a polyphonic wavetable synthesizer.
-//! Audio: Soniclaw. UI: crug.
+//! Audio: Ichos. UI: crug.
 
 use std::sync::Arc;
-use terranos::{audio, params, render, ui};
+use ichos::standalone::Session;
+use terranos::plugin::Terranos;
+use terranos::{params, render, ui};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -12,10 +14,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|i| args.get(i + 1).cloned())
     };
     if args.iter().any(|a| a == "--list-devices") {
-        for (i, n) in audio::Audio::output_devices().iter().enumerate() {
+        for (i, n) in Session::<Terranos>::output_devices().iter().enumerate() {
             println!("Audio {i}: {n}");
         }
-        for (i, n) in audio::Audio::midi_ports().iter().enumerate() {
+        for (i, n) in Session::<Terranos>::midi_inputs().iter().enumerate() {
             println!("MIDI {i}: {n}");
         }
         return Ok(());
