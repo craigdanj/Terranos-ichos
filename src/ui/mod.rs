@@ -4,6 +4,9 @@
 //! plugin host's editor window. What differs — where notes go, audio-device
 //! settings, the clock — is behind the [`Host`] trait.
 
+pub mod plugin_host;
+#[cfg(feature = "plugin")]
+pub mod plugin_editor;
 mod analysis;
 mod controls;
 mod mseg_editor;
@@ -172,13 +175,7 @@ pub fn note_name(n: f32) -> String {
     format!("{}{}", N[(n % 12) as usize], n / 12 - 1)
 }
 
-pub fn load_bank() -> Result<(Arc<Bank>, Vec<String>), Box<dyn std::error::Error>> {
-    let factory = wavetables::factory_bank()?;
-    let (user, mut errors) = wavetables::load_user_tables(&wavetables::user_dir());
-    let (samples, e2) = crate::samples::load_user_samples(&crate::samples::user_dir());
-    errors.extend(e2);
-    Ok((Arc::new(factory.with_user(user).with_user_samples(samples)), errors))
-}
+pub use crate::wavetables::load_bank;
 
 impl App {
     /// `preset` selects a preset by name; it is only applied when `apply` is set

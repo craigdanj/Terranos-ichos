@@ -657,3 +657,13 @@ mod tests {
         assert!(bank.harmonics[l] as f32 * 5_000.0 <= 48_000.0 * 0.45);
     }
 }
+
+/// The factory bank with the user's imported wavetables and samples, plus
+/// any problems loading them.
+pub fn load_bank() -> Result<(Arc<Bank>, Vec<String>), Box<dyn std::error::Error>> {
+    let factory = factory_bank()?;
+    let (user, mut errors) = load_user_tables(&user_dir());
+    let (samples, e2) = crate::samples::load_user_samples(&crate::samples::user_dir());
+    errors.extend(e2);
+    Ok((Arc::new(factory.with_user(user).with_user_samples(samples)), errors))
+}
