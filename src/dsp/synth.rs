@@ -1082,7 +1082,10 @@ impl TerranosSynth {
                     // only add curvature at each edge, which aliases
                     let edges = c.kind[e] == ENG_WAVE && matches!(c.warp_mode[e], 2 | 3) && to.warp[e] > 0.0;
                     let rate = if edges { sr } else { sr * os as f32 };
-                    mip[e][u] = bank.level_for(hz * sync * fm_bw, rate);
+                    // BEND plays the end of each cycle up to 1 + 3 × warp times faster:
+                    // keep only harmonics that stay below Nyquist even there
+                    let speed = if c.kind[e] == ENG_WAVE && c.warp_mode[e] == 1 { 1.0 + to.warp[e] * 3.0 } else { 1.0 };
+                    mip[e][u] = bank.level_for(hz * sync * fm_bw * speed, rate);
                 }
             }
             let key = v.pitch - 60.0;
@@ -1164,8 +1167,9 @@ impl TerranosSynth {
                                         let mir = if p < 0.5 { p * 2.0 } else { 2.0 - p * 2.0 };
                                         p + (mir * 0.5 - p) * w
                                     };
+                                    let bend = 1.0 + w * 3.0;
                                     let x = match mode {
-                                        1 => ph.powf(1.0 + w * 3.0),
+                                        1 => ph.powf(bend),
                                         2 => (ph * sync).fract(),
                                         3 => mirror(ph),
                                         _ => ph,
@@ -1173,6 +1177,9 @@ impl TerranosSynth {
                                     let read = |x: f32| bank.read(c.table[e], x, pos, mip[e][u]);
                                     let mut s = read(x);
                                     match mode {
+                                        // BEND leaves the cycle fast and starts the next one
+                                        // slow: a corner at the wrap
+                                        1 if w > 0.0 => s += warp_edge(|p| read(p.powf(bend)), ph, inc, 1.0, 0.0),
                                         // hard sync resets the slave at each master cycle:
                                         // smooth the jump (and the kink) it leaves
                                         2 => s += warp_edge(|p| read((p * sync).fract()), ph, inc, 1.0, 0.0),
