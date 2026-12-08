@@ -1,11 +1,8 @@
 //! Stereo ping-pong delay with a damped feedback path.
 //!
-//! Terranos uses its own delay rather than Soniclaw's `AutomatedEffect` delay
-//! for its extra controls: tempo sync, ping-pong spread and a tone control in
-//! the feedback path, plus modulation through the effects rack. (It was first
-//! written to avoid a Soniclaw bug, an out-of-range read when the read position
-//! rounded up to the buffer length; that is fixed in Soniclaw now, and the
-//! tests below guard both delays against it.)
+//! Tempo sync, ping-pong spread and a tone control in the feedback path, plus
+//! modulation through the effects rack. The tests guard against reading past
+//! the buffer when the read position rounds up to its length.
 
 use super::shared::Shared;
 use crate::params::{div_seconds, P};

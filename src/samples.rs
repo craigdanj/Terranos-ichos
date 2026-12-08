@@ -65,7 +65,7 @@ impl Sample {
     pub fn read_wrap(&self, pos: f64) -> f32 {
         let l = self.len as f64;
         // a tiny negative `pos` can round up to exactly `l` (the same slip
-        // Soniclaw's delay had): that point is the first sample, not silence
+        // an earlier delay had): that point is the first sample, not silence
         let p = pos.rem_euclid(l);
         self.read(if p >= l { 0.0 } else { p })
     }

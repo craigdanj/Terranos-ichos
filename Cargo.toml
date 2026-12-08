@@ -21,7 +21,7 @@ path = "src/main.rs"
 required-features = ["standalone"]
 
 [features]
-default = ["standalone"]
+default = ["standalone", "plugin"]
 # The crug interface (shared by the app and the plugin).
 gui = ["dep:crug", "dep:egui", "dep:rfd"]
 # The desktop app: window, audio devices and MIDI input.
@@ -53,4 +53,4 @@ id = "audio.terranos.synth"
 vendor = "Terranos"
 au-type = "aumu"
 au-subtype = "Trns"
-au-manufacturer = "Trns"
+au-manufacturer = "Trrn"
