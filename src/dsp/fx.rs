@@ -11,7 +11,8 @@
 //! feed-forward compressor) and FILTER (the synth's filter types).
 
 use super::delay::PingPong;
-use super::parts::{Decimator, Filter, FilterCoef, HalfbandCoefs};
+use super::parts::{Filter, FilterCoef};
+use ichos::dsp::{Oversampler, Phase};
 use super::shared::Shared;
 use crate::params::*;
 use crate::core::{AudioBuffer, AudioProcessor, Error, Parameter, ParameterInfo, ProcessContext, ProcessSpec};
@@ -209,12 +210,42 @@ impl Comp {
 
 pub const DRIVE_TYPES: [&str; 6] = ["SOFT", "HARD", "TUBE", "FOLD", "CRUSH", "RECT"];
 
+/// How far DRIVE oversamples its waveshaper.
+const DRIVE_OVERSAMPLING: usize = 16;
+
+/// A whole-sample delay.
+struct Delay {
+    buf: Vec<f32>,
+    pos: usize,
+}
+
+impl Delay {
+    fn new(len: usize) -> Self {
+        Self { buf: vec![0.0; len], pos: 0 }
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let Some(slot) = self.buf.get_mut(self.pos) else {
+            return x;
+        };
+        let y = std::mem::replace(slot, x);
+        self.pos = (self.pos + 1) % self.buf.len();
+        y
+    }
+
+    fn clear(&mut self) {
+        self.buf.fill(0.0);
+    }
+}
+
 struct Dist {
     p: Vec<P>,
     sr: f32,
-    hb: HalfbandCoefs,
-    dec: [Decimator; 2],
-    prev: [f32; 2],
+    /// The waveshaper runs oversampled (linear phase) …
+    os: [Oversampler; 2],
+    /// … and the dry signal waits for it, so the two mix without comb filtering.
+    dry: [Delay; 2],
     tone: [f32; 2],
     dc: [[f32; 2]; 2],
     hold: [f32; 2],
@@ -223,6 +254,41 @@ struct Dist {
 }
 
 impl Dist {
+    fn new(p: Vec<P>) -> Self {
+        let os = || Oversampler::new(DRIVE_OVERSAMPLING, DRIVE_OVERSAMPLING, Phase::Linear);
+        let latency = os().latency();
+        Self {
+            p,
+            sr: 48_000.0,
+            os: [os(), os()],
+            dry: [Delay::new(latency), Delay::new(latency)],
+            tone: [0.0; 2],
+            dc: [[0.0; 2]; 2],
+            hold: [0.0; 2],
+            hold_n: 0.0,
+            drive_s: 0.0,
+        }
+    }
+
+    fn latency(&self) -> usize {
+        self.os[0].latency()
+    }
+
+    /// While the unit is off: the signal still takes the unit's latency (the
+    /// host compensates for it either way), and the oversampler keeps up so
+    /// switching on doesn't start from silence.
+    fn bypass(&mut self, buf: &mut [f32], ch: usize) {
+        for f in buf.chunks_exact_mut(ch) {
+            for (c, s) in f.iter_mut().enumerate().take(2) {
+                self.os[c].process(*s, |v| v);
+                *s = self.dry[c].process(*s);
+            }
+        }
+        self.tone = [0.0; 2];
+        self.dc = [[0.0; 2]; 2];
+        self.drive_s = self.p[0].get();
+    }
+
     #[inline]
     fn shape(kind: usize, g: f32, x: f32) -> f32 {
         let y = g * x;
@@ -250,7 +316,9 @@ impl Dist {
             self.drive_s += step;
             let g = 1.0 + self.drive_s;
             for (c, s) in f.iter_mut().enumerate().take(2) {
-                let x = *s;
+                let shaped = self.os[c].process(*s, |v| Self::shape(kind, g, v));
+                // the dry signal, in step with the oversampled path
+                let x = self.dry[c].process(*s);
                 let wet = if kind == 4 {
                     // CRUSH: fewer bits and a lower sample rate as drive rises
                     let bits = 16.0 - self.drive_s.clamp(0.0, 32.0) / 32.0 * 13.0;
@@ -267,12 +335,7 @@ impl Dist {
                     }
                     self.hold[c]
                 } else {
-                    // 2× oversampled waveshaper
-                    let mid = 0.5 * (self.prev[c] + x);
-                    self.prev[c] = x;
-                    let a = Self::shape(kind, g, mid);
-                    let b = Self::shape(kind, g, x);
-                    self.dec[c].process(&self.hb, &[a, b])
+                    shaped
                 };
                 // DC blocker (TUBE and RECT are asymmetric) and tone
                 let d = &mut self.dc[c];
@@ -444,8 +507,10 @@ impl Unit {
             }
             Kind::Comp(c) => c.gr = 0.0,
             Kind::Dist(d) => {
-                d.dec = [Decimator::default(); 2];
-                d.prev = [0.0; 2];
+                for (os, dry) in d.os.iter_mut().zip(&mut d.dry) {
+                    os.reset();
+                    dry.clear();
+                }
                 d.tone = [0.0; 2];
                 d.dc = [[0.0; 2]; 2];
                 d.drive_s = d.p[0].get();
@@ -470,7 +535,19 @@ impl Unit {
     }
 
     fn latency(&self) -> usize {
-        0
+        match &self.kind {
+            Kind::Dist(d) => d.latency(),
+            _ => 0,
+        }
+    }
+
+    /// Processing while switched off: only units with latency do any (they
+    /// keep delaying the signal by it).
+    fn bypass(&mut self, buffer: &mut AudioBuffer<'_>) {
+        let ch = buffer.channels();
+        if let Kind::Dist(d) = &mut self.kind {
+            d.bypass(buffer.samples_mut(), ch);
+        }
     }
 }
 
@@ -491,18 +568,7 @@ impl FxRack {
         for i in 0..NFX {
             let inner: Vec<P> = params.fx[i].iter().map(shadow).collect();
             let kind = match i {
-                FX_DRIVE => Kind::Dist(Box::new(Dist {
-                    p: inner.clone(),
-                    sr: 48_000.0,
-                    hb: HalfbandCoefs::new(),
-                    dec: [Decimator::default(); 2],
-                    prev: [0.0; 2],
-                    tone: [0.0; 2],
-                    dc: [[0.0; 2]; 2],
-                    hold: [0.0; 2],
-                    hold_n: 0.0,
-                    drive_s: 0.0,
-                })),
+                FX_DRIVE => Kind::Dist(Box::new(Dist::new(inner.clone()))),
                 FX_DELAY => Kind::Delay(Box::new(PingPong::new(
                     inner[0].clone(),
                     inner[1].clone(),
@@ -580,11 +646,16 @@ impl AudioProcessor for FxRack {
         for &i in &self.order {
             let u = &mut self.units[i];
             let on = u.on.get() > 0.5 && u.available;
+            // units with latency run all the time (see `Unit::bypass`): no
+            // tails to clear when they switch on
+            let latent = u.latency() > 0;
             if on {
-                if !u.was_on {
+                if !u.was_on && !latent {
                     u.reset(); // clear tails from the last time it ran
                 }
                 u.process(buffer, context);
+            } else if latent {
+                u.bypass(buffer);
             }
             u.was_on = on;
         }
@@ -700,6 +771,65 @@ mod tests {
             let mean = y[12_000..].iter().sum::<f32>() / 12_000.0;
             assert!(mean.abs() < 0.02, "{k} dc {mean}");
         }
+    }
+
+    /// Energy (dB) in 20 Hz–20 kHz that isn't at a harmonic of `bin`: aliasing.
+    /// `x` is 16384 samples and the tone sits exactly on a bin, so there's no leakage.
+    fn inharmonic_db(x: &[f32], bin: usize) -> f64 {
+        use ichos::dsp::{Complex32, Fft};
+        let n = x.len();
+        let mut buf: Vec<Complex32> = x.iter().map(|&v| Complex32::new(v, 0.0)).collect();
+        Fft::new(n).unwrap().forward(&mut buf).unwrap();
+        let (mut harm, mut other) = (0.0f64, 0.0f64);
+        let top = 20_000 * n / 48_000;
+        for (k, c) in buf.iter().enumerate().take(top).skip(n / 2400) {
+            let e = c.norm_sqr() as f64;
+            if k % bin == 0 { harm += e } else { other += e }
+        }
+        10.0 * (other / harm).log10()
+    }
+
+    #[test]
+    fn drive_is_oversampled_enough_to_keep_aliasing_inaudible() {
+        let (p, sh) = setup();
+        p.by_id("fx.drive.mix").unwrap().set(1.0).unwrap();
+        p.by_id("fx.drive.drive").unwrap().set(16.0).unwrap();
+        // ≈ 2.1 kHz, exactly on a bin of the last 16384 samples
+        let (n, bin) = (16_384, 714);
+        let x: Vec<f32> = (0..2 * n).map(|i| 0.8 * (TAU as f64 * (bin * i) as f64 / n as f64).sin() as f32).collect();
+        // (RECT's |x| has a corner no oversampling factor fully cleans up)
+        for (k, worst) in [(0, -80.0), (1, -68.0), (2, -80.0), (3, -72.0), (5, -38.0)] {
+            p.by_id("fx.drive.type").unwrap().set(k as f32).unwrap();
+            let y = run(&p, &sh, &[FX_DRIVE], &x);
+            let a = inharmonic_db(&y[n..], bin);
+            eprintln!("{}: aliasing {a:.1} dB", DRIVE_TYPES[k]);
+            assert!(a < worst, "{}: aliasing {a:.1} dB", DRIVE_TYPES[k]);
+        }
+    }
+
+    #[test]
+    fn drive_latency_is_constant_and_dry_lines_up() {
+        let (p, sh) = setup();
+        let rack = FxRack::new(&p, &sh).unwrap();
+        let lat = rack.latency_frames();
+        assert!(lat > 0);
+        let x = sine(1000.0, 0.5, 4096);
+        // on with no wet signal, or off: the input, delayed by the reported latency
+        p.by_id("fx.drive.mix").unwrap().set(0.0).unwrap();
+        let on = run(&p, &sh, &[FX_DRIVE], &x);
+        let off = run(&p, &sh, &[], &x);
+        for i in lat..x.len() {
+            assert!((on[i] - x[i - lat]).abs() < 1e-6, "on, frame {i}");
+            assert!((off[i] - x[i - lat]).abs() < 1e-6, "off, frame {i}");
+        }
+        // the wet path peaks at the same delay, so dry and wet mix without comb filtering
+        p.by_id("fx.drive.mix").unwrap().set(1.0).unwrap();
+        p.by_id("fx.drive.drive").unwrap().set(0.0).unwrap();
+        let mut click = vec![0.0; 1024];
+        click[100] = 0.001;
+        let y = run(&p, &sh, &[FX_DRIVE], &click);
+        let peak = (0..y.len()).max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs())).unwrap();
+        assert_eq!(peak, 100 + lat);
     }
 
     #[test]
