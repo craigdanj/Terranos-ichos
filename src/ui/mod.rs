@@ -140,6 +140,36 @@ pub struct App {
     learning: Option<usize>,
 }
 
+/// Paint the TERRANOS wordmark with its left edge at `left`, centred on
+/// `left.y`: widely spaced capitals, the O a blue ring with one wave cycle
+/// through it (docs/logo/terranos-logo.svg). Returns the right edge.
+pub fn wordmark(p: &egui::Painter, left: egui::Pos2, text: egui::Color32) -> f32 {
+    let font = egui::FontId::proportional(25.0);
+    let track = 4.5;
+    let mut x = left.x;
+    let letter = |x: &mut f32, s: &str| {
+        let r = crug::paint::engraved_text(p, egui::pos2(*x, left.y), egui::Align2::LEFT_CENTER, s, font.clone(), text, true);
+        *x = r.right() + track;
+    };
+    for s in ["T", "E", "R", "R", "A", "N"] {
+        letter(&mut x, s);
+    }
+    let r = 9.0;
+    let c = egui::pos2(x + r + 3.0, left.y);
+    p.circle_stroke(c, r + 1.5, egui::Stroke::new(4.0, crug::paint::alpha(col::FX, 0.12)));
+    p.circle_stroke(c, r, egui::Stroke::new(2.6, col::FX));
+    let wave: Vec<egui::Pos2> = (0..=24)
+        .map(|i| {
+            let t = i as f32 / 24.0;
+            egui::pos2(c.x - 6.5 + 13.0 * t, c.y - 5.0 * (t * std::f32::consts::TAU).sin())
+        })
+        .collect();
+    p.add(egui::Shape::line(wave, egui::Stroke::new(1.8, text)));
+    x = c.x + r + 1.3 + track;
+    letter(&mut x, "S");
+    x - track
+}
+
 /// Apply Terranos's crug theme to a context.
 pub fn install_theme(ctx: &egui::Context) {
     let theme = Theme::skeuomorphic().with_palette(Palette::graphite());
@@ -642,26 +672,9 @@ impl App {
         let theme = crug::theme(ui.ctx());
         ui.horizontal(|ui| {
             ui.set_height(40.0);
-            // wordmark: TERRAN, an orange O, S
-            let font = egui::FontId::proportional(28.0);
-            let mut x = ui.cursor().left();
-            let y = ui.cursor().center().y + 2.0;
-            for (txt, c) in [
-                ("TERRAN", theme.palette.text),
-                ("O", col::E1),
-                ("S", theme.palette.text),
-            ] {
-                let r = crug::paint::engraved_text(
-                    ui.painter(),
-                    egui::pos2(x, y),
-                    egui::Align2::LEFT_CENTER,
-                    txt,
-                    font.clone(),
-                    c,
-                    true,
-                );
-                x = r.right() + 1.0;
-            }
+            // wordmark: TERRANOS, its O a blue ring around one wave cycle
+            let right = wordmark(ui.painter(), egui::pos2(ui.cursor().left(), ui.cursor().center().y + 1.0), theme.palette.text);
+            let x = right;
             ui.add_space(x - ui.cursor().left() + 18.0);
             let mut page = self.page;
             if ui
