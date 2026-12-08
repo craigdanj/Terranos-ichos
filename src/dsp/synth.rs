@@ -15,12 +15,15 @@ use crate::wavetables::Bank;
 use crate::core::{
     AudioBuffer, AudioProcessor, Error, MidiMessage, ProcessContext, ProcessSpec,
 };
+use ichos::dsp::{Downsampler, Phase};
 use std::sync::Arc;
 
 pub const VOICES: usize = 16;
 /// Peak FM index (radians) at full FM amount.
 const FM_DEPTH: f32 = 8.0;
 const UNISON: usize = 7;
+/// Highest oscillator oversampling factor (`voice.quality` 2).
+const MAX_OVERSAMPLING: usize = 4;
 const SUB: usize = 32;
 /// Knob smoothing time constant (seconds).
 const SMOOTH_S: f32 = 0.008;
@@ -348,9 +351,8 @@ struct Voice {
     ctl_ready: bool,
     /// Unison counts `ctl` was computed for.
     ctl_nu: [usize; 2],
-    /// Oversampling factor in use (1, 2 or 4) and the decimators (L, R).
+    /// Oversampling factor in use (1, 2 or 4); see `TerranosSynth::decimators`.
     os: usize,
-    dec: [Decimator; 2],
     /// Steal fade: 1 = normal, ramps to 0, then `pending` starts.
     fade: f32,
     pending: Option<Pending>,
@@ -393,7 +395,6 @@ impl Default for Voice {
             ctl_ready: false,
             ctl_nu: [0; 2],
             os: 1,
-            dec: [Decimator::default(); 2],
             fade: 1.0,
             pending: None,
             dc: [[0.0; 2]; 2],
@@ -438,7 +439,9 @@ pub struct TerranosSynth {
     bpm: f32,
     host_running: bool,
     smooth: Smooth,
-    hb: HalfbandCoefs,
+    /// Each voice's decimators (L, R) back from its oversampled rate. Minimum
+    /// phase: a few samples of delay, and cheap enough to run per voice.
+    decimators: Vec<[Downsampler; 2]>,
     /// Per-sample decrement of a steal fade.
     fade_step: f32,
 }
@@ -476,7 +479,7 @@ impl TerranosSynth {
             bpm: 120.0,
             host_running: false,
             smooth: Smooth::default(),
-            hb: HalfbandCoefs::new(),
+            decimators: (0..VOICES).map(|_| [(); 2].map(|_| Downsampler::new(1, MAX_OVERSAMPLING, Phase::Minimum))).collect(),
             fade_step: 1.0 / (STEAL_FADE_S * 48_000.0),
         }
     }
@@ -619,7 +622,9 @@ impl TerranosSynth {
             // ramps, no decimator history, and envelopes start from silence
             // (a stolen voice faded out, but its envelope levels didn't)
             voice.ctl_ready = false;
-            voice.dec = [Decimator::default(); 2];
+            for d in &mut self.decimators[v] {
+                d.reset();
+            }
             voice.amp = Env::default();
             voice.env = [Env::default(); 2];
             voice.dc = [[0.0; 2]; 2];
@@ -960,7 +965,6 @@ impl TerranosSynth {
         let mut c = self.cfg;
         self.smooth.apply(&mut c, 1.0 - (-(n as f32) / (SMOOTH_S * sr)).exp());
         let bank = &*self.bank;
-        let hb = &self.hb;
         let fade_step = self.fade_step;
         let amp_c = EnvCoefs::new(c.amp[0], c.amp[1], c.amp[2], c.amp[3], sr);
         let env_c = [
@@ -976,7 +980,7 @@ impl TerranosSynth {
         // oversample only engines that make harmonics the wavetables can't
         // band-limit: warp modes and FM
         let needs_os = (0..2).any(|e| c.eng_on[e] && (c.kind[e] == ENG_FM || (c.kind[e] == ENG_WAVE && c.warp_mode[e] != 0)));
-        let os = if needs_os { [1, 2, 4][c.quality.min(2)] } else { 1 };
+        let os = if needs_os { [1, 2, MAX_OVERSAMPLING][c.quality.min(2)] } else { 1 };
         let os_inv = 1.0 / os as f32;
         let dc_r = 1.0 - std::f32::consts::TAU * 5.0 / sr;
         let nu = [c.unison[0], c.unison[1]];
@@ -1100,15 +1104,17 @@ impl TerranosSynth {
             }
             if v.os != os {
                 v.os = os;
-                v.dec = [Decimator::default(); 2];
+                for d in &mut self.decimators[vi] {
+                    d.set_factor(os);
+                }
             }
             let d = v.ctl.delta(&to, n, nu);
             let mut k = v.ctl;
             // --- audio rate
             for frame in out.chunks_exact_mut(ch) {
                 k.step(&d, nu);
-                let mut sub_l = [0.0f32; 4];
-                let mut sub_r = [0.0f32; 4];
+                let mut sub_l = [0.0f32; MAX_OVERSAMPLING];
+                let mut sub_r = [0.0f32; MAX_OVERSAMPLING];
                 for o in 0..os {
                     let (mut l, mut r) = (0.0f32, 0.0f32);
                     for e in 0..2 {
@@ -1169,7 +1175,8 @@ impl TerranosSynth {
                     sub_r[o] = r;
                 }
                 let (l0, r0) = if os > 1 {
-                    (v.dec[0].process(hb, &sub_l[..os]), v.dec[1].process(hb, &sub_r[..os]))
+                    let [dl, dr] = &mut self.decimators[vi];
+                    (dl.process(&sub_l[..os]), dr.process(&sub_r[..os]))
                 } else {
                     (sub_l[0], sub_r[0])
                 };
@@ -1262,6 +1269,9 @@ impl AudioProcessor for TerranosSynth {
     fn reset(&mut self) {
         for v in &mut self.voices {
             *v = Voice::default();
+        }
+        for d in self.decimators.iter_mut().flatten() {
+            d.set_factor(1);
         }
         self.held_n = 0;
         self.sustain = false;
