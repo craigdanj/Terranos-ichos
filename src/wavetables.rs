@@ -1,11 +1,15 @@
 //! Factory wavetables.
 //!
 //! Each table is a sequence of single-cycle frames. Every frame is stored as a
-//! set of band-limited "mip" levels — level *k* keeps at most `1023 >> k`
-//! harmonics, stored with at least [`STORAGE`] samples per cycle of its
-//! highest harmonic (and never fewer than [`MIN_LEVEL_LEN`]). At play time the
-//! oscillator picks the level whose highest harmonic stays below 0.45 × the
-//! sample rate, and reads it with 4-point cubic interpolation. Fine storage and
+//! set of band-limited "mip" levels a third of an octave apart — level *k*
+//! keeps at most 1023 × 2^(−k/3) harmonics, and every count from 16 down —
+//! stored with at least [`STORAGE`]
+//! samples per cycle of its highest harmonic (and never fewer than
+//! [`MIN_LEVEL_LEN`]). At play time the oscillator picks the richest level
+//! whose harmonics stay below Nyquist (see [`Bank::level_for`]), and reads it
+//! with 4-point cubic interpolation. Octave-spaced levels lost up to the whole 10–20 kHz
+//! band just above each level change; third-octave spacing keeps notes within
+//! a fraction of a dB of a perfect oscillator. Fine storage and
 //! cubic reads together keep interpolation images (aliasing) below about
 //! −80 dB on every factory table from C2 up, where linear reads of 4× storage
 //! reached −28 dB. Spectra are computed with the Ichos FFT.
@@ -25,9 +29,14 @@ pub const DISPLAY_LEN: usize = 128;
 const TOP_HARMONIC: usize = FRAME_LEN / 2 - 1;
 /// Samples stored per cycle of a level's highest harmonic (at least).
 const STORAGE: usize = 16;
+/// Longest stored level (other than level 0, the frame itself).
+const MAX_LEVEL_LEN: usize = 4096;
+/// Headroom under Nyquist for plain playback: pitch can rise ~3% before a
+/// level is re-chosen.
+const NYQUIST_MARGIN: f32 = 0.97;
 /// Shortest stored level: the high-note levels have few harmonics, but cubic
 /// reads still need many samples per cycle of them.
-const MIN_LEVEL_LEN: usize = 512;
+const MIN_LEVEL_LEN: usize = 256;
 
 struct Level {
     data: Vec<f32>,
@@ -63,10 +72,34 @@ impl Bank {
         self.tables.iter().map(|t| t.name.clone()).collect()
     }
 
-    /// Mip level to use for a fundamental of `hz` at `sr`.
+    /// Mip level for plain playback of a fundamental `hz` at `sr`: the richest
+    /// whose harmonics stay below Nyquist, less a margin for pitch that rises
+    /// before the next level choice. (Letting harmonics fold back above 20 kHz
+    /// keeps a little more top end, but DRIVE turns those inaudible tones into
+    /// audible ones: measured −75 → −48 dB at C6.)
     #[inline]
     pub fn level_for(&self, hz: f32, sr: f32) -> usize {
-        let max = (sr * 0.45 / hz.max(1.0)) as usize;
+        self.level_below(hz, NYQUIST_MARGIN * 0.5 * sr)
+    }
+
+    /// Mip level for warped or modulated playback: harmonics stay below 0.45 ×
+    /// `sr` with no folding, since warps and FM move them around, and only
+    /// octave-spaced levels are used. Finer steps put harmonics closer to the
+    /// limit, which warps then push over it (measured: up to 6 dB more aliasing
+    /// at 1×).
+    #[inline]
+    pub fn level_for_warped(&self, hz: f32, sr: f32) -> usize {
+        let max = (0.45 * sr / hz.max(1.0)) as usize;
+        self.harmonics
+            .iter()
+            .position(|&h| h <= max && (h == TOP_HARMONIC || h.is_power_of_two()))
+            .unwrap_or(self.harmonics.len() - 1)
+    }
+
+    /// The richest level whose highest harmonic of `hz` stays at or below `top` Hz.
+    #[inline]
+    fn level_below(&self, hz: f32, top: f32) -> usize {
+        let max = (top / hz.max(1.0)) as usize;
         self.harmonics
             .iter()
             .position(|h| *h <= max)
@@ -280,15 +313,23 @@ pub struct Builder {
 
 impl Builder {
     pub fn new() -> Result<Self, Error> {
-        let mut harmonics = vec![];
-        let mut h = TOP_HARMONIC;
-        while h >= 1 {
+        // a third of an octave apart from all harmonics down to 16, then every
+        // count below that: at the top notes a third-octave step would skip the
+        // only harmonic left in the top octave of hearing
+        let mut harmonics: Vec<usize> = vec![];
+        for k in 0.. {
+            let h = (TOP_HARMONIC as f64 * 2f64.powf(-(k as f64) / 3.0)).round() as usize;
+            if h <= 16 {
+                break;
+            }
             harmonics.push(h);
-            h /= 2;
         }
+        harmonics.extend((1..=16).rev());
         let sizes: Vec<usize> = harmonics
             .iter()
-            .map(|h| (h * STORAGE).next_power_of_two().clamp(MIN_LEVEL_LEN, FRAME_LEN))
+            .enumerate()
+            // level 0 is the frame itself (editing reads it back), the rest as fine as needed
+            .map(|(i, h)| if i == 0 { FRAME_LEN } else { (h * STORAGE).next_power_of_two().clamp(MIN_LEVEL_LEN, MAX_LEVEL_LEN) })
             .collect();
         let ffts = sizes
             .iter()
@@ -676,12 +717,16 @@ mod tests {
                 let mut y: Vec<Complex32> =
                     (0..n).map(|i| Complex32::new(bank.read(t, (i as f64 * hz / sr).fract() as f32, pos, level), 0.0)).collect();
                 fft.forward(&mut y).unwrap();
-                let (mut h, mut o) = (0.0f64, 0.0f64);
-                for (k, c) in y.iter().enumerate().take(20_000 * n / 48_000).skip(1) {
+                // inharmonic energy below 20 kHz against everything the note plays
+                let (mut all, mut o) = (0.0f64, 0.0f64);
+                for (k, c) in y.iter().enumerate().take(n / 2).skip(1) {
                     let e = c.norm_sqr() as f64;
-                    if k % bin == 0 { h += e } else { o += e }
+                    all += e;
+                    if k % bin != 0 && k < 20_000 * n / 48_000 {
+                        o += e;
+                    }
                 }
-                alias = alias.max(10.0 * (o / h).log10());
+                alias = alias.max(10.0 * (o / all).log10());
                 if pos == 0.5 {
                     continue; // between two frames: no single stored spectrum to compare with
                 }
@@ -702,11 +747,24 @@ mod tests {
     #[test]
     fn plain_playback_is_clean_and_keeps_its_top_end() {
         let bank = factory_bank().unwrap();
-        for (note, worst) in [(36.0, -76.0), (48.0, -86.0), (60.0, -86.0), (72.0, -86.0), (84.0, -86.0), (96.0, -86.0), (108.0, -86.0)] {
+        let floats: usize = bank.tables[0].frames[0].levels.iter().map(|l| l.data.len()).sum();
+        eprintln!("levels {}, {floats} floats/frame, factory {:.1} MB, user table {:.2} MB", bank.harmonics.len(), floats as f64 * 4.0 * 32.0 * 12.0 / 1e6, floats as f64 * 4.0 * 32.0 / 1e6);
+        for (note, worst) in [(36.0, -86.0), (48.0, -90.0), (60.0, -90.0), (72.0, -90.0), (84.0, -90.0), (96.0, -90.0), (108.0, -90.0)] {
             let (alias, loss) = plain_playback(&bank, note);
             eprintln!("note {note}: aliasing {alias:.1} dB, top-end loss {loss:.2} dB");
             assert!(alias < worst, "note {note}: aliasing {alias:.1} dB");
             assert!(loss > -0.1, "note {note}: harmonics lose {loss:.2} dB");
+        }
+    }
+
+    #[test]
+    fn warped_levels_are_octave_spaced_and_below_nyquist() {
+        let bank = factory_bank().unwrap();
+        for q in 0..=(108 * 4) {
+            let hz = 440.0 * 2f32.powf((12.0 + q as f32 / 4.0 - 69.0) / 12.0);
+            let h = bank.harmonics[bank.level_for_warped(hz, 48_000.0)];
+            assert!(h == TOP_HARMONIC || h.is_power_of_two(), "{hz} Hz: {h}");
+            assert!(h == 1 || h as f32 * hz <= 0.45 * 48_000.0);
         }
     }
 
@@ -721,11 +779,23 @@ mod tests {
     }
 
     #[test]
-    fn high_notes_use_band_limited_levels() {
+    fn levels_never_alias_and_keep_the_top_end() {
         let bank = factory_bank().unwrap();
         assert_eq!(bank.level_for(20.0, 48_000.0), 0);
-        let l = bank.level_for(5_000.0, 48_000.0);
-        assert!(bank.harmonics[l] as f32 * 5_000.0 <= 48_000.0 * 0.45);
+        // quarter semitones from C0 to C9
+        for sr in [22_050.0f32, 44_100.0, 48_000.0, 96_000.0] {
+            for q in 0..=(108 * 4) {
+                let hz = 440.0 * 2f32.powf((12.0 + q as f32 / 4.0 - 69.0) / 12.0);
+                let l = bank.level_for(hz, sr);
+                let h = bank.harmonics[l];
+                assert!(h == 1 || h as f32 * hz < sr / 2.0, "{sr} Hz, {hz:.1} Hz: {h} harmonics pass Nyquist");
+                // nothing audible is dropped: the first missing harmonic is high
+                let floor = match sr as u32 { 44_100 => 17_000.0, 48_000 => 18_500.0, _ => 0.0 };
+                if l > 0 && floor > 0.0 {
+                    assert!((h + 1) as f32 * hz >= floor, "{sr} Hz, {hz:.1} Hz: drops harmonic {} at {} Hz", h + 1, (h + 1) as f32 * hz);
+                }
+            }
+        }
     }
 }
 
