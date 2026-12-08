@@ -3,9 +3,9 @@
 //! and edits made in it are reported to the host for automation and undo.
 
 use super::plugin_host::PluginHost;
-use super::{App, HEIGHT, Host, WIDTH, fit_scale, install_theme};
+use super::{App, HEIGHT, Host, MIN_SCALE, WIDTH, fit_scale, install_theme};
 use crate::plugin::Handles;
-use ichos::gui::{create_resizable_editor, gui_host};
+use ichos::gui::{create_resizable_editor_with_min_size, gui_host};
 use ichos::params::Param;
 
 
@@ -78,7 +78,9 @@ unsafe impl Send for SendState {}
 pub fn create(handles: Handles) -> Box<dyn ichos::Editor> {
     let gestures = Gestures::new(handles.params.all.iter().map(|p| p.get()));
     let size = ((WIDTH * OPEN_SCALE) as u32, (HEIGHT * OPEN_SCALE) as u32);
-    create_resizable_editor(size, SendState(State { handles, app: None, gestures }), |ui, s| {
+    // Below the smallest interface scale the design no longer fits.
+    let min_size = ((WIDTH * MIN_SCALE) as u32, (HEIGHT * MIN_SCALE) as u32);
+    create_resizable_editor_with_min_size(size, min_size, SendState(State { handles, app: None, gestures }), |ui, s| {
         let s = &mut s.0;
         let ctx = ui.ctx().clone();
         let app = s.app.get_or_insert_with(|| {
