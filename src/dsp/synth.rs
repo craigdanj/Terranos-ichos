@@ -1085,7 +1085,14 @@ impl TerranosSynth {
                     // BEND plays the end of each cycle up to 1 + 3 × warp times faster:
                     // keep only harmonics that stay below Nyquist even there
                     let speed = if c.kind[e] == ENG_WAVE && c.warp_mode[e] == 1 { 1.0 + to.warp[e] * 3.0 } else { 1.0 };
-                    mip[e][u] = bank.level_for(hz * sync * fm_bw * speed, rate);
+                    // plain playback may let harmonics fold back above 20 kHz; warps and
+                    // FM move harmonics around, so they stay strictly below Nyquist
+                    let plain = c.kind[e] == ENG_WAVE && (c.warp_mode[e] == 0 || to.warp[e] <= 0.0);
+                    mip[e][u] = if plain {
+                        bank.level_for(hz, rate)
+                    } else {
+                        bank.level_for_warped(hz * sync * fm_bw * speed, rate)
+                    };
                 }
             }
             let key = v.pitch - 60.0;
