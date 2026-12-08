@@ -1078,9 +1078,10 @@ impl TerranosSynth {
                     to.gl[e][u] = a.cos() * g;
                     to.gr[e][u] = a.sin() * g;
                     // the oversampled rate keeps more of each table's harmonics, except
-                    // under hard sync: harmonics the slave can't play audibly anyway only
-                    // add curvature to each reset, which aliases
-                    let rate = if sync > 1.0 { sr } else { sr * os as f32 };
+                    // for warps with edges (SYNC, MIRR): harmonics too high to hear anyway
+                    // only add curvature at each edge, which aliases
+                    let edges = c.kind[e] == ENG_WAVE && matches!(c.warp_mode[e], 2 | 3) && to.warp[e] > 0.0;
+                    let rate = if edges { sr } else { sr * os as f32 };
                     mip[e][u] = bank.level_for(hz * sync * fm_bw, rate);
                 }
             }
@@ -1158,21 +1159,30 @@ impl TerranosSynth {
                                     bank.read(c.table[e], x - x.floor(), pos, mip[e][u])
                                 }
                                 _ => {
+                                    // MIRR: forward to mid-cycle, then bending back
+                                    let mirror = |p: f32| {
+                                        let mir = if p < 0.5 { p * 2.0 } else { 2.0 - p * 2.0 };
+                                        p + (mir * 0.5 - p) * w
+                                    };
                                     let x = match mode {
                                         1 => ph.powf(1.0 + w * 3.0),
                                         2 => (ph * sync).fract(),
-                                        3 => {
-                                            let mir = if ph < 0.5 { ph * 2.0 } else { 2.0 - ph * 2.0 };
-                                            ph + (mir * 0.5 - ph) * w
-                                        }
+                                        3 => mirror(ph),
                                         _ => ph,
                                     };
                                     let read = |x: f32| bank.read(c.table[e], x, pos, mip[e][u]);
                                     let mut s = read(x);
-                                    if mode == 2 {
+                                    match mode {
                                         // hard sync resets the slave at each master cycle:
                                         // smooth the jump (and the kink) it leaves
-                                        s += warp_edge(|p| read((p * sync).fract()), ph, inc, 1.0, 0.0);
+                                        2 => s += warp_edge(|p| read((p * sync).fract()), ph, inc, 1.0, 0.0),
+                                        // a jump back at the wrap (from 1 − warp to 0) and a
+                                        // corner where it turns around at mid-cycle
+                                        3 if w > 0.0 => {
+                                            let g = |p: f32| read(mirror(p));
+                                            s += warp_edge(g, ph, inc, 1.0, 0.0) + warp_edge(g, ph, inc, 0.5, 0.5);
+                                        }
+                                        _ => {}
                                     }
                                     s
                                 }

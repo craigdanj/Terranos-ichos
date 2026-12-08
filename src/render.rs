@@ -496,26 +496,47 @@ mod tests {
         assert!(plain < -50.0, "band-limited table: {plain:.1} dB");
     }
 
-    #[test]
-    fn hard_sync_is_band_limited() {
+    /// Aliasing (dB) of engine 1 at C7 with a warp mode, amount and quality.
+    fn warp_aliasing(mode: f32, warp: f32, quality: usize) -> f32 {
         let f0 = 440.0 * 2f32.powf((96.0 - 69.0) / 12.0); // C7, 2093 Hz
-        for (warp, worst) in [(0.6, [-38.0, -58.0, -76.0]), (0.3, [-40.0, -56.0, -58.0])] {
+        let set = [
+            ("f1.cutoff", 20_000.0),
+            ("f1.type", 1.0),
+            ("fx.delay.on", 0.0),
+            ("fx.reverb.on", 0.0),
+            ("amp.s", 1.0),
+            ("eng1.warp_mode", mode),
+            ("eng1.warp", warp),
+            ("eng1.pos", 0.66),
+            ("voice.quality", quality as f32),
+        ];
+        inharmonic_db(&render_note(&set, 96, 80, |_, _| {}), f0)
+    }
+
+    /// Checks a warp mode's aliasing against limits for qualities 1×, 2×, 4×.
+    fn check_warp(name: &str, mode: f32, limits: &[(f32, [f32; 3])]) {
+        for &(warp, worst) in limits {
             for (q, worst) in worst.into_iter().enumerate() {
-                let set = [
-                    ("f1.cutoff", 20_000.0),
-                    ("f1.type", 1.0),
-                    ("fx.delay.on", 0.0),
-                    ("fx.reverb.on", 0.0),
-                    ("amp.s", 1.0),
-                    ("eng1.warp_mode", 2.0),
-                    ("eng1.warp", warp),
-                    ("eng1.pos", 0.66),
-                    ("voice.quality", q as f32),
-                ];
-                let x = inharmonic_db(&render_note(&set, 96, 80, |_, _| {}), f0);
-                assert!(x < worst, "sync {warp} at quality {q}: aliasing {x:.1} dB");
+                let x = warp_aliasing(mode, warp, q);
+                eprintln!("{name} {warp} at quality {q}: aliasing {x:.1} dB");
+                assert!(x < worst, "{name} {warp} at quality {q}: aliasing {x:.1} dB (limit {worst})");
             }
         }
+    }
+
+    #[test]
+    fn hard_sync_is_band_limited() {
+        check_warp("SYNC", 2.0, &[(0.6, [-38.0, -58.0, -76.0]), (0.3, [-40.0, -56.0, -58.0])]);
+    }
+
+    #[test]
+    fn mirror_warp_is_band_limited() {
+        check_warp("MIRR", 3.0, &[(0.3, [-43.0, -57.0, -71.0]), (0.7, [-35.0, -51.0, -63.0]), (1.0, [-35.0, -51.0, -61.0])]);
+    }
+
+    #[test]
+    fn bend_warp_is_band_limited() {
+        check_warp("BEND", 1.0, &[(0.3, [-38.0, -45.0, -53.0]), (0.8, [-21.0, -33.0, -42.0])]);
     }
 
     #[test]
