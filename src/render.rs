@@ -497,6 +497,28 @@ mod tests {
     }
 
     #[test]
+    fn hard_sync_is_band_limited() {
+        let f0 = 440.0 * 2f32.powf((96.0 - 69.0) / 12.0); // C7, 2093 Hz
+        for (warp, worst) in [(0.6, [-38.0, -58.0, -76.0]), (0.3, [-40.0, -56.0, -58.0])] {
+            for (q, worst) in worst.into_iter().enumerate() {
+                let set = [
+                    ("f1.cutoff", 20_000.0),
+                    ("f1.type", 1.0),
+                    ("fx.delay.on", 0.0),
+                    ("fx.reverb.on", 0.0),
+                    ("amp.s", 1.0),
+                    ("eng1.warp_mode", 2.0),
+                    ("eng1.warp", warp),
+                    ("eng1.pos", 0.66),
+                    ("voice.quality", q as f32),
+                ];
+                let x = inharmonic_db(&render_note(&set, 96, 80, |_, _| {}), f0);
+                assert!(x < worst, "sync {warp} at quality {q}: aliasing {x:.1} dB");
+            }
+        }
+    }
+
+    #[test]
     fn knob_jumps_glide_instead_of_stepping() {
         // a 1 kHz sine with LEVEL jumping 0.1 → 1.0 between blocks: the level
         // should rise over several milliseconds, not in one step
