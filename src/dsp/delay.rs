@@ -9,7 +9,7 @@
 
 use super::shared::Shared;
 use crate::params::{div_seconds, P};
-use soniclaw::core::{AudioBuffer, AudioProcessor, Error, ProcessContext, ProcessSpec};
+use crate::core::{AudioBuffer, AudioProcessor, Error, ProcessContext, ProcessSpec};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
@@ -146,7 +146,7 @@ impl AudioProcessor for PingPong {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soniclaw::core::{Parameter, ParameterInfo, Transport};
+    use crate::core::{Parameter, ParameterInfo, Transport};
 
     fn p(v: f32, min: f32, max: f32) -> P {
         Arc::new(Parameter::new(ParameterInfo { id: "t", name: "t", min, max, default: v, unit: "" }).unwrap())
@@ -164,17 +164,11 @@ mod tests {
                 // Terranos's ping-pong delay
                 let mut d = PingPong::new(p(ms, 1.0, 2000.0), p(0.5, 0.0, 0.95), p(0.5, 0.0, 1.0), p(0.5, 0.0, 1.0), p(1.0, 0.0, 1.0), p(0.0, 0.0, 1.0), p(0.0, 0.0, 15.0), Arc::new(Shared::default()));
                 d.prepare(ProcessSpec { sample_rate: sr, max_block_frames: 256, channels: 2 }).unwrap();
-                // Soniclaw's built-in delay (panicked here before Soniclaw's fix)
-                let mut s = soniclaw::dsp::AutomatedEffect::new(soniclaw::dsp::EffectKind::Delay, "t").unwrap();
-                s.parameters()[0].set(ms).unwrap();
-                s.prepare(ProcessSpec { sample_rate: sr, max_block_frames: 256, channels: 2 }).unwrap();
                 let mut a = vec![0.25f32; 512];
-                let mut b = a.clone();
                 for _ in 0..16 {
                     d.process(&mut AudioBuffer::new(&mut a, 2).unwrap(), &ctx);
-                    s.process(&mut AudioBuffer::new(&mut b, 2).unwrap(), &ctx);
                 }
-                assert!(a.iter().chain(&b).all(|x| x.is_finite()), "{sr} Hz {ms} ms");
+                assert!(a.iter().all(|x| x.is_finite()), "{sr} Hz {ms} ms");
             }
         }
     }

@@ -14,8 +14,7 @@ use super::delay::PingPong;
 use super::parts::{Decimator, Filter, FilterCoef, HalfbandCoefs};
 use super::shared::Shared;
 use crate::params::*;
-use soniclaw::core::{AudioBuffer, AudioProcessor, Error, Parameter, ParameterInfo, ProcessContext, ProcessSpec};
-use soniclaw::dsp::AutomatedEffect;
+use crate::core::{AudioBuffer, AudioProcessor, Error, Parameter, ParameterInfo, ProcessContext, ProcessSpec};
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -320,8 +319,74 @@ impl FilterFx {
     }
 }
 
+/// CHORUS, PHASER and REVERB: Ichos effects driven by the unit's settings.
+enum Space {
+    Chorus(ichos::dsp::Chorus),
+    Phaser(ichos::dsp::Phaser),
+    Reverb(ichos::dsp::Reverb),
+}
+
+struct SpaceFx {
+    p: Vec<P>,
+    fx: Space,
+    sr: f32,
+    channels: usize,
+}
+
+impl SpaceFx {
+    fn prepare(&mut self, sr: f32, channels: usize) {
+        self.sr = sr;
+        self.channels = channels;
+        self.apply();
+        match &mut self.fx {
+            Space::Chorus(c) => c.prepare(sr, channels),
+            Space::Phaser(f) => f.prepare(sr, channels),
+            Space::Reverb(r) => r.prepare(sr, channels),
+        }
+    }
+
+    /// Hands the current settings to the effect, which smooths them.
+    fn apply(&mut self) {
+        let v = |i: usize| self.p[i].get();
+        match &mut self.fx {
+            Space::Chorus(c) => {
+                let _ = c.set(v(0), v(1), v(2));
+                let _ = c.set_voices(v(3).round().clamp(1.0, 4.0) as usize);
+                let _ = c.set_character(v(4), v(5));
+            }
+            Space::Phaser(f) => {
+                let _ = f.set(v(0), v(1), v(2), v(3));
+                let _ = f.set_stages(2 * v(4).round().clamp(1.0, 6.0) as usize);
+            }
+            Space::Reverb(r) => {
+                let _ = r.set(v(0), v(1), v(2), v(3), v(4), v(5));
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.apply();
+        match &mut self.fx {
+            Space::Chorus(c) => c.reset(),
+            Space::Phaser(f) => f.reset(),
+            Space::Reverb(r) => r.reset(),
+        }
+    }
+
+    fn process(&mut self, buf: &mut [f32], ch: usize) {
+        self.apply();
+        for f in buf.chunks_exact_mut(ch) {
+            match &mut self.fx {
+                Space::Chorus(c) => c.process_frame(f),
+                Space::Phaser(p) => p.process_frame(f),
+                Space::Reverb(r) => r.process_frame(f),
+            }
+        }
+    }
+}
+
 enum Kind {
-    Auto(Box<AutomatedEffect>),
+    Space(Box<SpaceFx>),
     Delay(Box<PingPong>),
     Eq(Box<Eq3>),
     Comp(Box<Comp>),
@@ -342,7 +407,10 @@ impl Unit {
     fn prepare(&mut self, spec: ProcessSpec) {
         let sr = spec.sample_rate as f32;
         self.available = match &mut self.kind {
-            Kind::Auto(f) => f.prepare(spec).is_ok(),
+            Kind::Space(f) => {
+                f.prepare(sr, spec.channels);
+                true
+            }
             Kind::Delay(d) => d.prepare(spec).is_ok(),
             Kind::Eq(e) => {
                 e.sr = sr;
@@ -367,11 +435,7 @@ impl Unit {
 
     fn reset(&mut self) {
         match &mut self.kind {
-            Kind::Auto(f) => {
-                if self.available {
-                    f.reset()
-                }
-            }
+            Kind::Space(f) => f.reset(),
             Kind::Delay(d) => d.reset(),
             Kind::Eq(e) => {
                 for b in &mut e.bq {
@@ -396,7 +460,7 @@ impl Unit {
     fn process(&mut self, buffer: &mut AudioBuffer<'_>, context: &ProcessContext<'_>) {
         let ch = buffer.channels();
         match &mut self.kind {
-            Kind::Auto(f) => f.process(buffer, context),
+            Kind::Space(f) => f.process(buffer.samples_mut(), ch),
             Kind::Delay(d) => d.process(buffer, context),
             Kind::Eq(e) => e.process(buffer.samples_mut(), ch),
             Kind::Comp(c) => c.process(buffer.samples_mut(), ch),
@@ -406,10 +470,7 @@ impl Unit {
     }
 
     fn latency(&self) -> usize {
-        match &self.kind {
-            Kind::Auto(f) if self.available => f.latency_frames(),
-            _ => 0,
-        }
+        0
     }
 }
 
@@ -456,9 +517,12 @@ impl FxRack {
                 FX_COMP => Kind::Comp(Box::new(Comp { p: inner.clone(), sr: 48_000.0, gr: 0.0, shared: shared.clone() })),
                 FX_FILTER => Kind::Filter(Box::new(FilterFx { p: inner.clone(), sr: 48_000.0, f: [Filter::default(); 2], cut_s: 0.0 })),
                 _ => {
-                    let mut fx = AutomatedEffect::new(FX_KINDS[i], FX_PREFIX[i])?;
-                    fx.reuse_parameters(&inner)?;
-                    Kind::Auto(Box::new(fx))
+                    let fx = match i {
+                        FX_CHORUS => Space::Chorus(ichos::dsp::Chorus::default()),
+                        FX_PHASER => Space::Phaser(ichos::dsp::Phaser::default()),
+                        _ => Space::Reverb(ichos::dsp::Reverb::default()),
+                    };
+                    Kind::Space(Box::new(SpaceFx { p: inner.clone(), fx, sr: 48_000.0, channels: 2 }))
                 }
             };
             units.push(Unit { kind, inner, on: params.fx_on[i].clone(), was_on: false, available: true });

@@ -12,7 +12,7 @@ use super::parts::*;
 use super::shared::Shared;
 use crate::params::*;
 use crate::wavetables::Bank;
-use soniclaw::core::{
+use crate::core::{
     AudioBuffer, AudioProcessor, Error, MidiMessage, ProcessContext, ProcessSpec,
 };
 use std::sync::Arc;
@@ -886,10 +886,10 @@ impl TerranosSynth {
                 }
             }
             MidiMessage::NoteExpression { target, expression, value } => {
-                use soniclaw::core::NoteExpression as X;
+                use crate::core::NoteExpression as X;
                 for v in self.voices.iter_mut().filter(|v| v.active) {
                     // hosts identify notes by key and channel (note IDs aren't tracked)
-                    let t = soniclaw::core::NoteTarget { note_id: -1, ..target };
+                    let t = crate::core::NoteTarget { note_id: -1, ..target };
                     if !t.matches(-1, v.chan, v.note) {
                         continue;
                     }

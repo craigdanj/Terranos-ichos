@@ -7,8 +7,8 @@
 //! harmonic stays below 0.45 × the sample rate, so tables never alias on
 //! static playback. Spectra are computed with Soniclaw's FFT.
 
-use soniclaw::core::Error;
-use soniclaw::dsp::advanced::spectral::{Complex32, FftProcessor};
+use crate::core::Error;
+use ichos::dsp::{Complex32, Fft as FftProcessor};
 use std::f32::consts::{PI, TAU};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -358,12 +358,12 @@ impl Builder {
 pub fn factory_bank() -> Result<Bank, Error> {
     let mut b = Builder::new()?;
     let mut tables = vec![];
-    for (name, gen) in FACTORY {
+    for (name, shape) in FACTORY {
         let frames: Vec<Vec<f32>> = (0..FRAMES)
             .map(|f| {
                 let t = f as f32 / (FRAMES - 1) as f32;
                 (0..FRAME_LEN)
-                    .map(|i| gen(t, i as f32 / FRAME_LEN as f32))
+                    .map(|i| shape(t, i as f32 / FRAME_LEN as f32))
                     .collect()
             })
             .collect();
@@ -467,7 +467,7 @@ pub fn split_frames(mono: &[f32], frame_hint: Option<usize>) -> Result<Vec<Vec<f
 pub fn import_wav(b: &mut Builder, path: &Path) -> Result<Table, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let audio =
-        soniclaw::io::read_wav_with_limit(path, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
+        crate::wav::read(path, 64 * 1024 * 1024)?;
     let ch = audio.channels.max(1) as usize;
     let mono: Vec<f32> = audio
         .samples
@@ -623,7 +623,7 @@ mod tests {
             let v = ((i % 1024) as f32 / 1024.0) * 2.0 - 1.0;
             inter.extend_from_slice(&[v * 0.5, v * 0.5]);
         }
-        soniclaw::io::write_wav(&path, 48_000, 2, &inter).unwrap();
+        crate::wav::write(&path, 48_000, 2, &inter).unwrap();
         let mut bytes = std::fs::read(&path).unwrap();
         let clm = b"<!>1024 01000000 wavetable (terranos)";
         bytes.extend_from_slice(b"clm ");

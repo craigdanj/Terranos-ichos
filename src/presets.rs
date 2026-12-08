@@ -641,6 +641,7 @@ fn drones_and_pads() -> Vec<Preset> {
                     kv("fx.chorus.depth_ms", 5.0),
                     kv("fx.chorus.mix", 0.4),
                     kv("fx.delay.on", 0.0),
+                    kv("master.volume", 0.86),
                 ],
                 space(0.3, 5.0),
             ),

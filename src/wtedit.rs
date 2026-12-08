@@ -13,7 +13,7 @@
 //! cancelling, then each frame is resynthesised with an inverse FFT.
 
 use crate::wavetables::{Builder, Table, FRAME_LEN};
-use soniclaw::dsp::advanced::spectral::{Complex32, FftProcessor};
+use ichos::dsp::{Complex32, Fft as FftProcessor};
 use std::f32::consts::{PI, TAU};
 use std::path::Path;
 
@@ -444,7 +444,7 @@ pub fn from_audio(mono: &[f32], sr: f32, count: usize, f0: Option<f32>) -> Resul
 
 /// Read a WAV file (any channel count) as mono for [`from_audio`].
 pub fn read_mono(path: &Path) -> Result<(Vec<f32>, f32), String> {
-    let a = soniclaw::io::read_wav_with_limit(path, 256 * 1024 * 1024).map_err(|e| e.to_string())?;
+    let a = crate::wav::read(path, 256 * 1024 * 1024)?;
     let ch = a.channels.max(1) as usize;
     Ok((a.samples.chunks_exact(ch).map(|f| f.iter().sum::<f32>() / ch as f32).collect(), a.sample_rate as f32))
 }
