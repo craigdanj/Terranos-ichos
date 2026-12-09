@@ -78,8 +78,8 @@ pub mod col {
 const PAGES: [&str; 4] = ["SYNTH", "MOD", "ARP", "FX"];
 
 /// Design size of the interface in points.
-pub const WIDTH: f32 = 1440.0;
-pub const HEIGHT: f32 = 960.0;
+pub const WIDTH: f32 = 1448.0;
+pub const HEIGHT: f32 = 1030.0;
 
 /// Computer-keyboard piano: two rows, starting at C.
 const KEYMAP: [(Key, i32); 17] = [
@@ -110,6 +110,9 @@ pub struct App {
     pub analysis: Analysis,
     pub table_names: Vec<String>,
     pub page: usize,
+    /// Where the last frame's page content reached, relative to the page area
+    /// (checked by the layout tests).
+    content_used: egui::Rect,
     pub mod_tab: usize,
     pub mseg_tab: usize,
     pub wt_editor: Option<wt_editor::WtEditor>,
@@ -248,6 +251,7 @@ impl App {
             host,
             analysis: Analysis::default(),
             page,
+            content_used: egui::Rect::NOTHING,
             mod_tab: 0,
             mseg_tab: 0,
             wt_editor: None,
@@ -910,7 +914,7 @@ impl App {
                 // has a different shape than that, keep it centred.
                 let full = ui.max_rect();
                 let body = content_rect(full);
-                ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                let used = ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
                     self.top_bar(ui);
                     ui.add_space(10.0);
                     match self.page {
@@ -925,6 +929,7 @@ impl App {
                         });
                     }
                 });
+                self.content_used = used.response.rect.translate(-body.min.to_vec2());
             });
         self.windows(&ctx);
         if let Some(mut ed) = self.wt_editor.take() {
@@ -949,6 +954,65 @@ impl App {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
+
+    struct Silent;
+    impl Host for Silent {
+        fn note_on(&mut self, _: u8, _: u8) {}
+        fn note_off(&mut self, _: u8) {}
+        fn pitch_bend(&mut self, _: f32) {}
+        fn panic(&mut self) {}
+        fn tap(&mut self) -> Option<&mut TapConsumer> {
+            None
+        }
+        fn sample_rate(&self) -> f64 {
+            48_000.0
+        }
+    }
+
+    /// Every page fits the design size whatever is showing: each modulator
+    /// tab, engine type and filter routing, on a plain and a busy preset.
+    #[test]
+    fn every_page_fits_the_design_size() {
+        let bank = Arc::new(crate::wavetables::factory_bank().unwrap());
+        let params = Arc::new(Params::new(bank.tables.len()).unwrap());
+        let shared = Arc::new(crate::dsp::shared::Shared::default());
+        let ctx = egui::Context::default();
+        install_theme(&ctx);
+        let mut app = App::new(params.clone(), bank, shared, Box::new(Silent), None, true, None);
+        let (mut tallest, mut widest): ((f32, String), (f32, String)) = Default::default();
+        for preset in ["Init", "Trance Gate"] {
+            let i = app.presets.iter().position(|p| p.name == preset).unwrap();
+            app.load_preset(i);
+            for page in 0..PAGES.len() {
+                for tab in 0..6 {
+                    for kind in 0..4 {
+                        for routing in 0..3 {
+                            for e in &params.eng {
+                                e.kind.set(kind as f32).unwrap();
+                            }
+                            params.routing.set(routing as f32).unwrap();
+                            (app.page, app.mod_tab, app.mseg_tab) = (page, tab, tab % 2);
+                            for _ in 0..2 {
+                                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(WIDTH, HEIGHT));
+                                let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| app.show(ui));
+                                out.textures_delta.clear();
+                            }
+                            let used = app.content_used;
+                            let what = format!("{preset}, page {}, modulator tab {tab}, engine type {kind}, routing {routing}", PAGES[page]);
+                            if used.bottom() > tallest.0 {
+                                tallest = (used.bottom(), what.clone());
+                            }
+                            if used.right() > widest.0 {
+                                widest = (used.right(), what);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tallest.0 <= BODY.y + 0.5, "{}: the page is {} tall, the design has {}", tallest.1, tallest.0, BODY.y);
+        assert!(widest.0 <= BODY.x + 0.5, "{}: the page is {} wide, the design has {}", widest.1, widest.0, BODY.x);
+    }
 
     #[test]
     fn interface_scale_fits_and_centres() {

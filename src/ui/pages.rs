@@ -558,12 +558,15 @@ fn modulators_module(app: &mut App, ui: &mut Ui) {
                     ui.add(
                         LfoDisplay::new(LfoShape::ALL[shape], phase)
                             .cycles(2.0)
-                            .size(Vec2::new(250.0, 96.0))
+                            .size(Vec2::new(230.0, 96.0))
                             .accent(col::MOD),
                     );
+                    // the rate knob and the switches side by side, so this tab is
+                    // no taller than the envelope and MSEG tabs
+                    lfo_rate(ui, lp, 40.0, &params, &shared);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
-                        lfo_rate(ui, lp, 40.0, &params, &shared);
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             switch(ui, &lp.retrig, col::MOD);
                             crug::caption(ui, "RETRIG");
