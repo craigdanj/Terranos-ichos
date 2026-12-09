@@ -25,7 +25,7 @@ cargo run --release -- --device 1 --midi 0
 cargo run --release -- --preset "Arp Sequence" --page arp
 cargo run --release -- --render demo.wav --preset "FM Tine Piano"   # offline, no hardware
 
-cargo ichos bundle terranos --release --format clap,vst3,au   # plugin bundles in target/bundled
+cargo ichos bundle terranos --release --format clap,vst3,lv2,au   # plugin bundles in target/bundled
 cargo ichos install terranos --release   # build and install them for your DAWs
 ```
 
@@ -138,7 +138,7 @@ alone.
 | `src/dsp/shared.rs` | Lock-free audio ↔ UI telemetry and the wavetable-bank hand-off |
 | `src/params.rs` | Every parameter (atomic `Parameter`s), matrix layout, tempo divisions |
 | `src/core.rs` | The engine's buffer, processor, event and parameter types |
-| `src/plugin.rs` | Terranos as an Ichos plugin: events, transport, saved state; CLAP/VST3 exports |
+| `src/plugin.rs` | Terranos as an Ichos plugin: events, transport, saved state; CLAP/VST3/LV2 exports |
 | `src/presets.rs` | Factory presets, JSON save/load, search, favourites, randomiser |
 | `src/library.rs` | The preset library (36 sounds) |
 | `src/ui/` | crug interface: pages, parameter-bound controls, analysis, undo history (`history.rs`); `standalone.rs` (the desktop window, playing through an Ichos `Session`) and `settings.rs` (its saved settings) |

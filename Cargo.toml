@@ -12,7 +12,7 @@ default-run = "terranos"
 [lib]
 name = "terranos"
 path = "src/lib.rs"
-# cdylib: the CLAP/VST3 plugin (`cargo ichos bundle`); rlib: the app and tests.
+# cdylib: the CLAP/VST3/LV2 plugin (`cargo ichos bundle`); rlib: the app and tests.
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
@@ -26,8 +26,8 @@ default = ["standalone", "plugin"]
 gui = ["dep:crug", "dep:egui", "dep:rfd"]
 # The desktop app: window, audio devices and MIDI input.
 standalone = ["gui", "dep:eframe", "ichos/standalone"]
-# The CLAP and VST3 plugin entry points.
-plugin = ["gui", "ichos/clap", "ichos/vst3", "ichos/egui"]
+# The CLAP, VST3 and LV2 plugin entry points.
+plugin = ["gui", "ichos/clap", "ichos/vst3", "ichos/lv2", "ichos/egui"]
 
 [dependencies]
 ichos = { path = "../Ichos/crates/ichos", default-features = false, features = ["io"] }
