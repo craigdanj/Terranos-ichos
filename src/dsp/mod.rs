@@ -84,6 +84,7 @@ impl Engine {
         self.master.prepare(spec)?;
         self.spec = Some(spec);
         self.transport.sample_position = 0;
+        self.transport.beats = self.transport.beats.map(|_| 0.0);
         Ok(())
     }
 
@@ -92,6 +93,7 @@ impl Engine {
         self.fx.reset();
         self.master.reset();
         self.transport.sample_position = 0;
+        self.transport.beats = self.transport.beats.map(|_| 0.0);
     }
 
     pub fn set_transport(&mut self, transport: Transport) -> Result<(), Error> {
@@ -124,7 +126,13 @@ impl Engine {
         self.synth.process(&mut buffer, &ctx);
         self.fx.process(&mut buffer, &ctx);
         self.master.process(&mut buffer, &ctx);
-        self.transport.sample_position += buffer.frames() as u64;
+        let frames = buffer.frames();
+        self.transport.sample_position += frames as u64;
+        // keep the beat position moving too, for callers that set it once
+        if self.transport.playing {
+            let beats = frames as f64 * self.transport.tempo / 60.0 / spec.sample_rate;
+            self.transport.beats = self.transport.beats.map(|b| b + beats);
+        }
         Ok(())
     }
 }

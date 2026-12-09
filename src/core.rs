@@ -179,11 +179,14 @@ pub struct Transport {
     pub sample_position: u64,
     pub tempo: f64,
     pub playing: bool,
+    /// The host's song position in beats (quarter notes), when it gives one.
+    /// Exact even across tempo changes, unlike `sample_position` × tempo.
+    pub beats: Option<f64>,
 }
 
 impl Default for Transport {
     fn default() -> Self {
-        Self { sample_position: 0, tempo: 120.0, playing: true }
+        Self { sample_position: 0, tempo: 120.0, playing: true, beats: None }
     }
 }
 

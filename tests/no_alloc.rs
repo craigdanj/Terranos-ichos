@@ -184,7 +184,7 @@ fn the_audio_thread_never_allocates() {
         }
     });
     check("arpeggiator", r);
-    engine.set_transport(Transport { sample_position: 0, tempo: 133.0, playing: true }).unwrap();
+    engine.set_transport(Transport { sample_position: 0, tempo: 133.0, playing: true, beats: Some(0.0) }).unwrap();
     shared.host_clock.store(true, Ordering::Relaxed);
     let r = run(&mut engine, 100, 333, |i| if i == 0 { vec![Event { frame: 5, message: note(0, 50, true) }] } else { vec![] });
     check("arpeggiator on a host clock, odd block size", r);
