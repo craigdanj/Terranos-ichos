@@ -11,6 +11,7 @@
 
 pub mod core;
 pub mod dsp;
+pub mod icon;
 pub mod mseg;
 pub mod param_meta;
 pub mod params;
