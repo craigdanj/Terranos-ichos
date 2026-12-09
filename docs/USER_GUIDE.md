@@ -1400,14 +1400,16 @@ The desktop app remembers:
 |---|---|
 | **Audio output** and **MIDI input** | By name, so they're found again even if their numbers change. If one isn't connected, Terranos uses the system default (or no MIDI) and keeps your choice for next time it's plugged in |
 | **Favourites** | In `~/.terranos/favourites.json`, shared with the plugin |
-| **Last preset** | The preset you last loaded or saved opens at start-up (edits you didn't save aren't kept) |
+| **The sound** | Exactly as you left it, edits you didn't save to a preset included, under the name of the preset you last loaded or saved. A preset named on the command line (`--preset`) starts from that preset instead |
 | **Window size** and **interface size** | A fixed interface size reopens at that size; with Fit window the window reopens at the size you left it |
 | **MIDI-learn links** | |
 
-They're saved to **`~/.terranos/settings.json`** a moment after you change
-something, and when you quit. Options on the command line
-([section 16](#16-command-line-options)) win over saved settings for that
-launch. To start fresh, quit Terranos and delete that file.
+Settings are saved to **`~/.terranos/settings.json`** a moment after you change
+something, and when you quit; the sound goes to
+**`~/.terranos/session.ichosstate`** every 10 seconds and when you quit.
+Options on the command line ([section 16](#16-command-line-options)) win over
+saved settings for that launch. To start fresh, quit Terranos and delete
+both files.
 
 ---
 
@@ -1619,6 +1621,7 @@ read or change saved settings.
 | **MIDI learn doesn't respond** | Check the MIDI input is selected (⚙) and that the keyboard plays notes. Move the control a little after choosing **MIDI learn…**; some controllers only send when moved. Controllers 120–127 can't be learned |
 | **A pedal or the mod wheel stopped working** | It was learned to a knob. Right-click that knob (hover shows the CC) → **Forget CC n** |
 | **Terranos opens with odd devices or size** | Quit, delete `~/.terranos/settings.json`, and start again |
+| **Terranos opens with a sound you don't want** | Load any preset, or quit and delete `~/.terranos/session.ichosstate` |
 | **Stuck notes** | ⚙ → **Panic**, or load a preset |
 | **Crackles or dropouts** | Use a `--release` build. Set oversampling (VOICE panel) to **2×** or **1×**. Lower **UNISON** on both engines or play fewer notes; seven-voice unison on both engines across 16 notes, with warp or FM at 4×, is the heaviest case |
 | **Clicks on the 17th note** | All 16 voices are in use, so the oldest is being stolen; shorten the release or play fewer notes |

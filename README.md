@@ -35,7 +35,8 @@ audio-device and MIDI-input settings. If no output can be opened, Terranos runs
 in **preview mode**: everything works, including the meters and the live
 modulation display, but the audio is discarded. The app remembers your audio
 output, MIDI input, last preset, window size, interface size and MIDI-learn
-links in `~/.terranos/settings.json`.
+links in `~/.terranos/settings.json`, and the sound exactly as you left it,
+unsaved edits included, in `~/.terranos/session.ichosstate`.
 
 The window is freely resizable: by default the interface scales to fit it
 (centred if the shape differs), or pick a fixed size (75–200%) in ⚙ →
