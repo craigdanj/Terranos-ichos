@@ -1378,7 +1378,7 @@ The desktop window can be resized freely, down to half its standard size
   If the window's shape differs from the interface's (3 : 2), the interface
   is centred with a border on two sides.
 * **A percentage**: the interface stays at that size and the window is sized
-  to match it exactly (100% is 1440 × 960 points). Useful on large or
+  to match it exactly (100% is 1448 × 1030 points). Useful on large or
   high-resolution screens, or to keep Terranos small beside your DAW.
 
 Keyboard shortcuts (⌘ on macOS, Ctrl on Windows and Linux):
