@@ -60,6 +60,8 @@ struct Cfg {
     env: [[f32; 4]; 2],
     lfo_shape: [usize; 2],
     lfo_rate: [f32; 2],
+    /// A synced LFO's cycle in beats (0 when free): its phase follows the beat.
+    lfo_beats: [f64; 2],
     mseg: [crate::mseg::Shape; 2],
     /// MSEG passes per second, and whether each loops.
     mseg_rate: [f32; 2],
@@ -430,6 +432,9 @@ pub struct TerranosSynth {
     held: [u8; 16],
     held_n: usize,
     free_lfo: [f32; 2],
+    /// Musical time for synced LFOs: the host's beat position while it plays,
+    /// running on at the tempo otherwise.
+    beat_clock: ichos::tempo::BeatClock,
     last_voice: usize,
     seed: u32,
     arp: Arp,
@@ -471,6 +476,7 @@ impl TerranosSynth {
             held: [0; 16],
             held_n: 0,
             free_lfo: [0.0; 2],
+            beat_clock: ichos::tempo::BeatClock::new(48_000.0),
             last_voice: 0,
             seed: 0x9E37_79B9,
             arp: Arp::default(),
@@ -550,11 +556,13 @@ impl TerranosSynth {
             c.env[e] = [ev.a.get(), ev.d.get(), ev.s.get(), ev.r.get()];
             let l = &p.lfo[e];
             c.lfo_shape[e] = idx(&l.shape).min(5);
-            c.lfo_rate[e] = if l.sync.get() > 0.5 {
+            let synced = l.sync.get() > 0.5;
+            c.lfo_rate[e] = if synced {
                 1.0 / div_seconds(idx(&l.div), self.bpm)
             } else {
                 l.rate.get()
             };
+            c.lfo_beats[e] = if synced { DIVS[idx(&l.div).min(DIVS.len() - 1)].1 } else { 0.0 };
             c.lfo_retrig[e] = l.retrig.get() > 0.5;
             let ms = &p.mseg[e];
             c.mseg[e] = crate::mseg::Shape::from_params(ms);
@@ -972,9 +980,17 @@ impl TerranosSynth {
             EnvCoefs::new(c.env[1][0], c.env[1][1], c.env[1][2], c.env[1][3], sr),
         ];
         let dt = n as f32 / sr;
+        // synced: the phase at the end of this step, straight from the beat
+        // position, so every pass of a loop lines up the same way
+        let beat_end = self.beat_clock.beats_after(n);
         for i in 0..2 {
-            self.free_lfo[i] = (self.free_lfo[i] + c.lfo_rate[i] * dt).fract();
+            self.free_lfo[i] = if c.lfo_beats[i] > 0.0 {
+                (beat_end / c.lfo_beats[i]).rem_euclid(1.0) as f32
+            } else {
+                (self.free_lfo[i] + c.lfo_rate[i] * dt).fract()
+            };
         }
+        let free_lfo = self.free_lfo;
         let bend = self.bend * c.bend_range;
         let globals = [self.wheel, self.after];
         // oversample only engines that make harmonics the wavetables can't
@@ -1005,11 +1021,18 @@ impl TerranosSynth {
             src[SRC_ENV2] = v.env[0].level;
             src[SRC_ENV3] = v.env[1].level;
             for i in 0..2 {
-                let ph = v.lfo_phase[i] + c.lfo_rate[i] * dt;
-                if ph >= 1.0 {
+                // free-running voices share the global phase exactly; retriggered
+                // ones keep their own
+                let (ph, wrapped) = if c.lfo_retrig[i] {
+                    let ph = v.lfo_phase[i] + c.lfo_rate[i] * dt;
+                    (ph.fract(), ph >= 1.0)
+                } else {
+                    (free_lfo[i], free_lfo[i] < v.lfo_phase[i])
+                };
+                if wrapped {
                     v.lfo_held[i] = v.rng.next_f32();
                 }
-                v.lfo_phase[i] = ph.fract();
+                v.lfo_phase[i] = ph;
                 src[SRC_LFO1 + i] = lfo_value(c.lfo_shape[i], v.lfo_phase[i], v.lfo_held[i]);
             }
             for i in 0..2 {
@@ -1316,6 +1339,7 @@ impl AudioProcessor for TerranosSynth {
             return Err(Error::InvalidSpec);
         }
         self.sr = spec.sample_rate as f32;
+        self.beat_clock.set_sample_rate(spec.sample_rate);
         self.fade_step = 1.0 / (STEAL_FADE_S * self.sr);
         self.reset();
         Ok(())
@@ -1367,9 +1391,17 @@ impl AudioProcessor for TerranosSynth {
         self.latch_was_on = self.cfg.arp.latch;
         // follow the host's song position when it is rolling; re-align after jumps,
         // loops and rate changes either way
+        // the host's own beat position when it gives one: exact across tempo
+        // changes (samples × the current tempo is only right at a fixed tempo)
         let host_beat = self
             .host_running
-            .then_some(t.sample_position as f64 * beats_per_frame);
+            .then(|| t.beats.unwrap_or(t.sample_position as f64 * beats_per_frame));
+        self.beat_clock.sync(&ichos::Transport {
+            playing: host_beat.is_some(),
+            tempo: Some(f64::from(self.bpm)),
+            position_beats: host_beat,
+            ..ichos::Transport::default()
+        });
         let acfg = self.cfg.arp;
         self.arp.retime(host_beat, &acfg);
         let data = buffer.samples_mut();
@@ -1399,6 +1431,7 @@ impl AudioProcessor for TerranosSynth {
             }
             self.render(&mut data[pos * ch..end * ch], ch);
             self.arp.beat += (end - pos) as f64 * beats_per_frame;
+            self.beat_clock.advance(end - pos);
             pos = end;
         }
         self.shared.set_arp_step(if self.cfg.arp.on {

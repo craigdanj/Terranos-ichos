@@ -205,6 +205,7 @@ impl Plugin for Terranos {
             sample_position: position,
             tempo,
             playing: t.playing || t.tempo.is_none(),
+            beats: t.position_beats,
         });
 
         let data = &mut self.scratch[..frames * 2];
