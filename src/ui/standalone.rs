@@ -7,9 +7,13 @@ use crate::dsp::TapConsumer;
 use crate::params::Params;
 use crate::plugin::Terranos;
 use crate::wavetables::Bank;
-use ichos::standalone::{Session, SessionState};
+use ichos::standalone::{SavedState, Session, SessionState};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+
+/// How often the sound is saved while the app runs (and always on quit).
+const AUTOSAVE_EVERY: Duration = Duration::from_secs(10);
 
 /// Interface sizes offered in Audio & MIDI settings (0 = fit the window).
 const SCALES: [(f32, &str); 6] = [(0.0, "Fit window"), (0.75, "75%"), (1.0, "100%"), (1.25, "125%"), (1.5, "150%"), (2.0, "200%")];
@@ -213,6 +217,8 @@ struct Window {
     dirty_since: Option<f64>,
     /// For saving on exit.
     ctx: Option<egui::Context>,
+    /// The whole sound, saved between launches (when remembering).
+    session_state: Option<Arc<SavedState>>,
     scale: Scale,
     /// The scale last applied, to notice a new choice.
     applied: Option<Option<f32>>,
@@ -249,9 +255,21 @@ pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
     let preset = o.preset.clone().or_else(|| saved.preset.clone());
     let scale = Scale::default();
     scale.set(saved.ui_scale.filter(|_| remember));
+    let session = Session::new(synth);
+    // the sound as it was when the app last closed, tweaks and all; a preset
+    // named on the command line starts from that preset instead
+    let session_state = remember.then(|| Arc::new(session.saved_state(settings::session_path())));
+    let mut restored = false;
+    if let Some(state) = session_state.as_ref().filter(|_| o.preset.is_none()) {
+        match state.restore() {
+            Ok(r) => restored = r,
+            Err(e) => notes.push(format!("Couldn't restore the last session: {e}")),
+        }
+    }
+    let autosave = session_state.as_ref().map(|s| s.autosave(AUTOSAVE_EVERY));
     let mut host = DeviceHost {
         inner: PluginHost::new(handles, false),
-        session: Session::new(synth),
+        session,
         devices,
         midi_ports,
         wanted_output,
@@ -263,12 +281,13 @@ pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(e) = host.connect_midi() {
         notes.push(e);
     }
-    let mut app = App::new(o.params, o.bank, shared, Box::new(host), preset.as_deref(), true, o.page.as_deref());
+    // restored: the preset is only selected (for its name), not applied over the sound
+    let mut app = App::new(o.params, o.bank, shared, Box::new(host), preset.as_deref(), !restored, o.page.as_deref());
     app.message = notes.join("; ");
     app.demo = o.demo;
     let min = [super::WIDTH * super::MIN_SCALE, super::HEIGHT * super::MIN_SCALE];
     let size = saved.window.filter(|_| remember).map(|[w, h]| [w.max(min[0]), h.max(min[1])]).unwrap_or([super::WIDTH, super::HEIGHT]);
-    let win = Window { app, screenshot: o.screenshot, remember, saved, dirty_since: None, ctx: None, scale, applied: None, resize_to: None };
+    let win = Window { app, screenshot: o.screenshot, remember, saved, dirty_since: None, ctx: None, session_state, scale, applied: None, resize_to: None };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(size)
@@ -289,6 +308,9 @@ pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
             Ok(Box::new(win))
         }),
     )?;
+    if let Some(autosave) = autosave {
+        autosave.finish()?;
+    }
     Ok(())
 }
 
@@ -381,6 +403,10 @@ impl eframe::App for Window {
         if let Some(ctx) = self.ctx.clone() {
             self.remember(&ctx, true);
         }
+        // here too, in case the event loop never returns to `run`
+        if let Some(Err(e)) = self.session_state.as_ref().map(|s| s.save()) {
+            eprintln!("terranos: couldn't save the session: {e}");
+        }
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -445,4 +471,47 @@ pub fn app_icon(n: u32) -> egui::IconData {
         }
     }
     egui::IconData { rgba, width: n, height: n }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn instance() -> (Session<Terranos>, Arc<Params>, Arc<crate::dsp::shared::Shared>) {
+        let bank = Arc::new(crate::wavetables::factory_bank().unwrap());
+        let params = Arc::new(Params::new(bank.tables.len()).unwrap());
+        let synth = Terranos::new(params.clone(), bank);
+        let shared = synth.handles().shared.clone();
+        (Session::new(synth), params, shared)
+    }
+
+    #[test]
+    fn the_whole_sound_comes_back_next_launch() {
+        let dir = std::env::temp_dir().join(format!("terranos-session-{}", std::process::id()));
+        let path = dir.join("session.ichosstate");
+        // first launch: tweak a knob past any preset, learn a controller
+        let (session, params, shared) = instance();
+        let cutoff = params.by_id("f1.cutoff").unwrap();
+        cutoff.set(1234.0).unwrap();
+        let cutoff_index = params.all.iter().position(|p| p.info().id == "f1.cutoff").unwrap();
+        shared.set_cc(21, cutoff_index, true);
+        let state = session.saved_state(&path);
+        assert!(state.save().unwrap());
+        drop(session);
+
+        // next launch: a fresh instance at the defaults until restored
+        let (session, params, shared) = instance();
+        assert_ne!(params.by_id("f1.cutoff").unwrap().get(), 1234.0);
+        assert!(session.saved_state(&path).restore().unwrap());
+        assert!((params.by_id("f1.cutoff").unwrap().get() - 1234.0).abs() < 0.5);
+        assert_eq!(shared.cc_for_param(cutoff_index), Some(21));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_first_launch_has_nothing_to_restore() {
+        let (session, _, _) = instance();
+        let state = session.saved_state(std::env::temp_dir().join("terranos-no-such-dir/session.ichosstate"));
+        assert!(!state.restore().unwrap());
+    }
 }

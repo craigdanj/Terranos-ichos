@@ -1,6 +1,7 @@
 //! Desktop-app settings remembered between launches, in `~/.terranos/settings.json`:
 //! audio output, MIDI input, last preset, window size, interface size and
-//! MIDI-learn links.
+//! MIDI-learn links. The sound itself, knob for knob, is kept next to it in
+//! [`session_path`] by Ichos' `SavedState`.
 //!
 //! Devices are stored by name, not number, because numbers change when devices
 //! are plugged in or out. Command-line options override what's saved.
@@ -32,6 +33,11 @@ pub struct Settings {
 
 pub fn path() -> PathBuf {
     crate::presets::user_dir().parent().map(Path::to_path_buf).unwrap_or_default().join("settings.json")
+}
+
+/// Where the last session's whole sound is kept between launches.
+pub fn session_path() -> PathBuf {
+    path().with_file_name("session.ichosstate")
 }
 
 impl Settings {
