@@ -319,6 +319,7 @@ mod tests {
                 events: &events,
                 input: &[],
                 sidechain: &[],
+                ..Default::default()
             },
         );
         let peak = out.audio.iter().flatten().fold(0.0f32, |m, x| m.max(x.abs()));
