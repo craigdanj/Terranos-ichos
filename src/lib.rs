@@ -3,7 +3,7 @@
 //!
 //! The library holds the engine, parameters, presets, wavetables and (with the
 //! `gui` feature) the interface. The `terranos` binary is the desktop app;
-//! with the `plugin` feature the library is also the CLAP and VST3 plugin
+//! with the `plugin` feature the library is also the CLAP, VST3 and LV2 plugin
 //! (`cargo ichos bundle`).
 
 // Index loops over fixed voice/oscillator arrays read more clearly in DSP code.

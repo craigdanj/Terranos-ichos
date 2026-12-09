@@ -1,5 +1,5 @@
 //! Terranos as an Ichos [`Plugin`]: one type for the desktop app (through an
-//! Ichos `Session`), the CLAP and VST3 plugins, and offline rendering.
+//! Ichos `Session`), the CLAP, VST3 and LV2 plugins, and offline rendering.
 //!
 //! The engine works on interleaved stereo; this converts host events and
 //! transport, renders, and copies into the host's planar buffers.
@@ -290,6 +290,8 @@ impl PluginState for SavedSound {
 ichos::clap::export_clap!(Terranos);
 #[cfg(feature = "plugin")]
 ichos::vst3::export_vst3!(Terranos);
+#[cfg(feature = "plugin")]
+ichos::lv2::export_lv2!(Terranos);
 
 #[cfg(test)]
 mod tests {

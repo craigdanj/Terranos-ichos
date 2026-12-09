@@ -1444,13 +1444,13 @@ Then:
 cargo ichos install terranos --release
 ```
 
-builds CLAP and VST3 (and AU on macOS; that needs CMake and the Xcode
-command-line tools) and installs them:
+builds CLAP and VST3 (plus LV2 on Linux, and AU on macOS; AU needs CMake
+and the Xcode command-line tools) and installs them:
 
 | System | Installed to |
 |---|---|
 | macOS | `~/Library/Audio/Plug-Ins/CLAP/Terranos.clap`, `…/VST3/Terranos.vst3`, `…/Components/Terranos.component` |
-| Linux | `~/.clap/Terranos.clap`, `~/.vst3/Terranos.vst3` |
+| Linux | `~/.clap/Terranos.clap`, `~/.vst3/Terranos.vst3`, `~/.lv2/Terranos.lv2` |
 | Windows | `%COMMONPROGRAMFILES%\CLAP`, `%COMMONPROGRAMFILES%\VST3` |
 
 `cargo ichos bundle terranos --release` builds without installing (the bundles
