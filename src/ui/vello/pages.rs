@@ -372,7 +372,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
         ENG_FM => ("POSITION", "FM AMT"),
         _ => ("POSITION", "WARP"),
     };
-    let base1 = screen.bottom() + 104.0;
+    let base1 = screen.bottom() + 96.0;
     spread(
         ui,
         panel,
@@ -410,7 +410,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
         &params,
         &shared,
         (body.left(), body.right()),
-        base1 + 84.0,
+        base1 + 104.0,
         6,
         row2,
     );
@@ -506,7 +506,7 @@ fn sample_body(
     segmented(ui, &ep.smp_mode, &SAMPLE_MODES, accent, mode);
     panel.tip(ui, mode, "SAMPLER: plays the recording from POSITION · GRANULAR: a cloud of short grains you can freeze, stretch and scatter");
 
-    let base1 = screen.bottom() + 104.0;
+    let base1 = screen.bottom() + 96.0;
     let mut row1 = vec![
         knob(
             &ep.pos,
@@ -633,7 +633,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         })
         .collect();
     let before = bands.clone();
-    let eq = Rect::from_min_size(body.min, Vec2::new(body.width(), 90.0));
+    let eq = Rect::from_min_size(body.min, Vec2::new(body.width(), 96.0));
     EqEditor::new(&mut bands)
         .db_range(24.0)
         .accent(Color32::from_gray(235))
@@ -666,7 +666,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         let seg = rect(body.left() + 74.0, y, body.right(), y + 24.0);
         segmented(ui, &f.kind, &FILTER_TYPES, c, seg);
         panel.tip(ui, seg, "LP24/LP12: low-pass · BP: band-pass · HP: high-pass · NOTCH · LADDER: 4-pole ladder low-pass with saturating resonance");
-        let res = knob(&f.res, "RESO", 40.0, c);
+        let res = knob(&f.res, "RESO", 38.0, c);
         let res = if i == 0 { res.dest(D_RES) } else { res };
         spread(
             ui,
@@ -674,16 +674,16 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
             &params,
             &shared,
             (body.left(), body.left() + 360.0),
-            y + 116.0,
+            y + 110.0,
             4,
             vec![
-                knob(&f.cutoff, "CUTOFF", 50.0, c).log().dest(D_CUT[i]),
+                knob(&f.cutoff, "CUTOFF", 44.0, c).log().dest(D_CUT[i]),
                 res,
-                knob(&f.drive, "DRIVE", 40.0, c),
-                knob(&f.key, "KEYTRACK", 40.0, c),
+                knob(&f.drive, "DRIVE", 38.0, c),
+                knob(&f.key, "KEYTRACK", 38.0, c),
             ],
         );
-        y += 129.0;
+        y += 126.0;
     }
 }
 
@@ -1305,7 +1305,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     );
     hint(
         ui,
-        rect(body.left(), base + 8.0, body.right(), base + 26.0),
+        rect(body.left(), base + 22.0, body.right(), base + 40.0),
         "Hold a chord: the arp plays its notes in time. Modes run across OCTAVES; CHORD plays them all together.",
     );
 
@@ -1425,7 +1425,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         caption(ui, Pos2::new(x, base - 10.0), "TAP TEMPO");
         hint(
             ui,
-            rect(body.left(), base + 8.0, body.right(), base + 26.0),
+            rect(body.left(), base + 22.0, body.right(), base + 40.0),
             "Also sets synced LFOs and the delay.",
         );
     }
@@ -1815,25 +1815,26 @@ fn fx_module(
                 ui,
                 params,
                 accent,
-                Rect::from_min_size(body.min, Vec2::new(body.width(), 32.0)),
+                Rect::from_min_size(body.min, Vec2::new(body.width(), 24.0)),
             );
-            top += 36.0;
+            top += 28.0;
         }
         _ => {}
     }
     let knobs = fx_knobs(u);
     let cols = 4;
-    let d = if u == FX_EQ { 32.0 } else { 40.0 };
+    let d = if u == FX_EQ { 28.0 } else { 40.0 };
     let right = if u == FX_COMP {
         body.right() - 24.0
     } else {
         body.right()
     };
     let slots = columns(rect(body.left(), top, right, body.bottom()), cols, 0.0);
-    let row_h = d + 38.0;
+    // room for each knob's label and its value under it
+    let row_h = d + if u == FX_EQ { 54.0 } else { 56.0 };
     for (i, (key, label, log)) in knobs.iter().enumerate() {
         let slot = slots[i % cols];
-        let base = Pos2::new(slot.center().x, top + row_h * (i / cols + 1) as f32);
+        let base = Pos2::new(slot.center().x, top - 16.0 + row_h * (i / cols + 1) as f32);
         if *key == "time_ms" && synced {
             div_knob(&params.delay_div, "TIME", d, accent).show(
                 ui,
