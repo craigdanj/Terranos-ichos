@@ -15,11 +15,19 @@ use ichos::vello::skin::SurfaceKind;
 use ichos::vello::{
     Align2, Analyzer, Choice, Color32, EqBand, EqEditor, FilterKind, Goniometer, Icon, IconButton,
     Id, Keyboard, Led, LfoDisplay, LfoShape, Meter, ModMatrix, Module, ModuleRects, MouseCursor,
-    NoteEvent, NumberBox, PillButton, Pos2, Rect, Response, Scope, Selector, Stroke, Ui, Vec2,
+    NoteEvent, NumberBox, PillButton, Pos2, Rect, Response, Selector, Stroke, Ui, Vec2,
     WavetableView, Wheel, paint_surface,
 };
 
 const GAP: f32 = 12.0;
+
+/// Each macro's colour: its knob's ring and its chip.
+const MACRO_COLOURS: [Color32; 4] = [
+    col::E2,
+    Color32::from_rgb(240, 100, 96),
+    Color32::from_rgb(246, 160, 64),
+    Color32::from_rgb(168, 124, 255),
+];
 const GREY: Color32 = Color32::from_gray(110);
 const F2: Color32 = Color32::from_rgb(240, 130, 200);
 
@@ -838,7 +846,7 @@ fn macros_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     let knobs = ["TONE", "MORPH", "WARP", "WIDTH"]
         .iter()
         .enumerate()
-        .map(|(i, name)| knob(&params.macros[i], name, 46.0, col::MACRO))
+        .map(|(i, name)| knob(&params.macros[i], name, 46.0, MACRO_COLOURS[i]))
         .collect();
     spread(
         ui,
@@ -858,7 +866,7 @@ fn macros_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
             ui,
             panel,
             SRC_MACRO + i,
-            col::MACRO,
+            MACRO_COLOURS[i],
             Pos2::new(c - cw * 0.5, body.top() + 112.0),
         );
     }
@@ -961,9 +969,60 @@ pub(crate) fn keys_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: 
     {
         source_chip(ui, panel, s, col::MOD, Pos2::new(cx, top + i as f32 * step));
     }
-    let sc = rect(cx + 82.0, top, body.right(), bottom - 18.0);
-    Scope::new(&scope).bars(false).tint(col::E2).show(ui, sc);
-    caption(ui, Pos2::new(sc.left() + 2.0, bottom - 7.0), "OUTPUT");
+    // The output: level meters over the waveform, and the volume beside.
+    let out = rect(cx + 90.0, top, body.right() - 76.0, bottom);
+    paint_surface(ui, out, 8.0, SurfaceKind::Screen);
+    let a = &app.analysis;
+    let dim = ui
+        .theme()
+        .typography
+        .scale()
+        .size(9.0)
+        .color(ui.theme().palette.text_dim);
+    for (i, side) in ["L", "R"].into_iter().enumerate() {
+        let y = out.top() + 12.0 + i as f32 * 12.0;
+        ui.text(
+            Pos2::new(out.left() + 10.0, y),
+            Align2::CENTER_CENTER,
+            side,
+            &dim,
+        );
+        let row = rect(out.left() + 18.0, y - 3.5, out.right() - 10.0, y + 3.5);
+        Meter::new(a.peak[i])
+            .peak(a.hold[i])
+            .segments(48)
+            .show(ui, row);
+    }
+    let wave = rect(
+        out.left() + 10.0,
+        out.top() + 34.0,
+        out.right() - 10.0,
+        out.bottom() - 8.0,
+    );
+    let n = scope.len();
+    if n > 1 {
+        let (cy, half) = (wave.center().y, wave.height() * 0.5);
+        let pts: Vec<Pos2> = scope
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                Pos2::new(
+                    wave.left() + wave.width() * i as f32 / (n - 1) as f32,
+                    cy - v.clamp(-1.0, 1.0) * half,
+                )
+            })
+            .collect();
+        let mut p = ui.painter();
+        p.clipped(wave, |p| p.glow_curve(&pts, 1.5, col::E2, 4.0));
+    }
+    let kc = Pos2::new(body.right() - 34.0, body.center().y - 6.0);
+    knob(&params.volume, "OUTPUT", 42.0, col::E2).show(
+        ui,
+        |size| Rect::from_center_size(kc, size),
+        &params,
+        &app.shared.clone(),
+        panel,
+    );
     for e in events {
         match e {
             NoteEvent::On { note, velocity } => app
@@ -1505,7 +1564,10 @@ fn fx_chain(ui: &mut Ui<'_>, panel: &mut Panel, params: &Params, cy: f32) {
             ui.set_cursor(MouseCursor::Hand);
         }
         let mut p = ui.painter();
-        p.rect_filled(r, 13.0, if on { alpha(col::FX, 0.28) } else { pal.well });
+        if on {
+            p.soft_rect(r, 13.0, alpha(col::FX, 0.18), 8.0);
+        }
+        p.rect_filled(r, 13.0, if on { alpha(col::FX, 0.2) } else { pal.well });
         let edge = if hot {
             Color32::WHITE
         } else {
@@ -1516,11 +1578,22 @@ fn fx_chain(ui: &mut Ui<'_>, panel: &mut Panel, params: &Params, cy: f32) {
             13.0,
             Stroke::new(if hot { 2.0 } else { 1.0 }, edge),
         );
+        let ink = if on { Color32::WHITE } else { pal.text_dim };
+        ichos::vello::paint_icon(
+            &mut p,
+            Icon::Power,
+            Rect::from_center_size(Pos2::new(r.left() + 15.0, cy), Vec2::splat(12.0)),
+            if on {
+                col::FX
+            } else {
+                alpha(pal.text_dim, 0.6)
+            },
+        );
         p.text(
-            r.center(),
+            Pos2::new(r.center().x + 8.0, cy),
             Align2::CENTER_CENTER,
             FX_NAMES[u],
-            &name.color(if on { Color32::WHITE } else { pal.text_dim }),
+            &name.color(ink),
         );
         panel.tip(ui, r, "Click: on/off · drag: move in the chain");
         x = r.right() + 6.0;
@@ -1850,7 +1923,7 @@ pub(crate) fn fx_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             .show(ui, rect(x, body.top(), x + 12.0, body.bottom() - 16.0));
     }
     caption(ui, Pos2::new(mx, body.bottom() - 6.0), "L    R");
-    knob(&params.volume, "VOLUME", 46.0, Color32::from_gray(230)).show(
+    knob(&params.volume, "VOLUME", 46.0, col::E2).show(
         ui,
         standing(Pos2::new(body.right() - vol_w * 0.5, body.bottom())),
         &params,

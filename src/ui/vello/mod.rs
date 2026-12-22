@@ -10,13 +10,13 @@ mod dialogs;
 mod menu;
 mod mseg;
 mod pages;
+mod skin;
 mod widgets;
 
 use super::{App, ShellCell, col};
 use ichos::vello::paint::alpha;
 use ichos::vello::{
-    Align2, Color32, IconButton, Icon, Knob, Led, Meter, PresetAction, PresetBar, Pos2, Rect,
-    Segmented, Choice, Stroke, TextStyle, Theme, Palette, Ui, Vec2, VelloEditor,
+    Align2, Color32, IconButton, Icon, Led, PresetAction, PresetBar, Pos2, Rect, Stroke, TextStyle, Theme, Palette, Ui, Vec2, VelloEditor,
 };
 use std::time::Instant;
 
@@ -54,7 +54,9 @@ const TIP_DELAY: f32 = 0.6;
 
 /// The theme the panel is drawn in.
 pub fn theme() -> Theme {
-    Theme::skeuomorphic().with_palette(Palette::graphite())
+    Theme::skeuomorphic()
+        .with_palette(Palette::graphite())
+        .with_skin(skin::TerranosSkin::default())
 }
 
 /// What the panel keeps between frames, besides the [`App`].
@@ -241,10 +243,9 @@ impl Panel {
         let cy = HEADER.center().y;
         let right = wordmark(ui, Pos2::new(HEADER.left(), cy + 1.0), pal.text);
 
-        // pages
+        // pages: plain names, the open one lit and underlined in its colour
         let tabs = Rect::from_min_size(Pos2::new(right + 22.0, cy - 16.0), Vec2::new(250.0, 32.0));
-        let mut page = app.page;
-        if Segmented::new(Choice::index(&mut page, &PAGES)).accent(col::E1).show(ui, tabs).changed {
+        if let Some(page) = page_tabs(ui, tabs, app.page) {
             app.page = page;
             self.menu = None;
         }
@@ -304,41 +305,73 @@ impl Panel {
         }
         self.tip(ui, Rect::from_center_size(at, Vec2::splat(30.0)), if app.host.has_settings() { "Audio & MIDI settings" } else { "Settings: panic (all notes off)" });
         r -= 44.0;
-        let mut v = app.params.volume.get();
-        let k = Knob::value(&mut v, 0.0..=1.0)
-            .diameter(30.0)
-            .accent(pal.text)
-            .default_value(0.8)
-            .no_label()
-            .show_value(false)
-            .show(ui, Pos2::new(r - 16.0, cy));
-        if k.changed {
-            let _ = app.params.volume.set(v);
-        }
-        self.tip(ui, k.rect, format!("Volume {:.0}%", app.params.volume.get() * 100.0));
-        r -= 44.0;
-        let meters = Rect::from_min_size(Pos2::new(r - 90.0, cy - 8.0), Vec2::new(90.0, 16.0));
-        let a = &app.analysis;
-        let rows = ichos::vello::layout::rows(meters, 2, 2.0);
-        for (i, row) in rows.into_iter().enumerate() {
-            Meter::new(a.peak[i]).peak(a.hold[i]).show(ui, row);
-        }
-        r -= 104.0;
         let tempo = Rect::from_min_size(Pos2::new(r - 100.0, cy - 14.0), Vec2::new(100.0, 28.0));
         widgets::tempo_box(ui, self, tempo, &app.params, &app.shared, app.host.host_clock());
         r -= 116.0;
         let voices = app.shared.voices();
-        let dim = theme.typography.label().color(pal.text_dim);
-        let t = ui.text(Pos2::new(r, cy), Align2::RIGHT_CENTER, &format!("{voices:>2} / 16"), &dim);
+        let dim = theme.typography.scale().size(10.0).color(pal.text_dim);
+        let value = theme.typography.value(11.0).color(pal.text);
+        ui.text(Pos2::new(r - 30.0, cy - 7.0), Align2::CENTER_CENTER, "VOICES", &dim);
+        let t = ui.text(
+            Pos2::new(r - 30.0, cy + 8.0),
+            Align2::CENTER_CENTER,
+            &format!("{voices} / 16"),
+            &value,
+        );
         Led::new(if voices > 0 { 1.0 } else { 0.0 })
             .color(col::AMP)
-            .radius(4.0)
-            .show_at(ui, Pos2::new(t.left() - 10.0, cy));
-        self.tip(ui, t.expand(4.0), "Voices playing, of 16");
-        r = t.left() - 26.0;
+            .radius(3.5)
+            .show_at(ui, Pos2::new(t.left() - 9.0, cy + 8.0));
+        self.tip(ui, Rect::from_center_size(Pos2::new(r - 30.0, cy), Vec2::new(64.0, 32.0)), "Voices playing, of 16");
+        r -= 84.0;
         let cpu = Rect::from_min_size(Pos2::new(r - 74.0, cy - 13.0), Vec2::new(74.0, 26.0));
         widgets::cpu_meter(ui, self, cpu, &app.shared);
     }
+}
+
+/// The page each tab opens, and its colour.
+const TAB_COLOURS: [Color32; 4] = [col::E1, col::MOD, col::ARP, col::E2];
+
+/// The page tabs across `rect`: names in plain type, the open page's lit in
+/// its colour over a glowing underline. Returns a page clicked.
+fn page_tabs(ui: &mut Ui<'_>, rect: Rect, open: usize) -> Option<usize> {
+    let theme = ui.theme().clone();
+    let pal = &theme.palette;
+    let font = theme.typography.label().size(theme.typography.label_size * 1.15);
+    let w = rect.width() / PAGES.len() as f32;
+    let mut picked = None;
+    for (i, name) in PAGES.iter().enumerate() {
+        let cell = Rect::from_min_size(
+            Pos2::new(rect.left() + w * i as f32, rect.top()),
+            Vec2::new(w, rect.height()),
+        );
+        let hovered = ui.hovers(cell);
+        if hovered {
+            ui.set_cursor(ichos::vello::MouseCursor::Hand);
+        }
+        if ui.pressed_in(cell) && i != open {
+            picked = Some(i);
+        }
+        let on = i == open;
+        let colour = TAB_COLOURS[i];
+        let ink = if on {
+            colour
+        } else if hovered {
+            pal.text
+        } else {
+            ichos::vello::paint::mix(pal.text_dim, pal.text, 0.35)
+        };
+        let t = ui.text(cell.center(), Align2::CENTER_CENTER, name, &font.color(ink));
+        if on {
+            let y = cell.bottom() - 1.0;
+            let line = [Pos2::new(t.left() - 6.0, y), Pos2::new(t.right() + 6.0, y)];
+            let mut p = ui.painter();
+            p.line_round(line, Stroke::new(7.0, alpha(colour, 0.12)));
+            p.line_round(line, Stroke::new(4.0, alpha(colour, 0.25)));
+            p.line_round(line, Stroke::new(2.0, colour));
+        }
+    }
+    picked
 }
 
 /// Splits `text` into lines no wider than `width`.

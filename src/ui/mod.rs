@@ -95,8 +95,8 @@ pub enum DeviceAction {
 /// Section colours.
 pub mod col {
     use egui::Color32;
-    pub const E1: Color32 = Color32::from_rgb(255, 150, 70);
-    pub const E2: Color32 = Color32::from_rgb(70, 205, 210);
+    pub const E1: Color32 = Color32::from_rgb(64, 218, 170);
+    pub const E2: Color32 = Color32::from_rgb(78, 196, 236);
     pub const FILTER: Color32 = Color32::from_rgb(170, 120, 255);
     pub const MOD: Color32 = Color32::from_rgb(240, 110, 190);
     pub const AMP: Color32 = Color32::from_rgb(110, 220, 140);

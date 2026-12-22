@@ -214,13 +214,14 @@ impl<'a> PKnob<'a> {
             .diameter(self.d)
             .label(self.label)
             .accent(self.accent)
+            .arc(true)
             .id(Id::new(("pknob", info.id)));
         if self.log {
             k = k.logarithmic();
         }
         k = k.default_value(info.default);
         if self.bipolar {
-            k = k.bipolar().arc(true);
+            k = k.bipolar();
         }
         if self.ticks > 0 {
             k = k.ticks(self.ticks);
@@ -771,7 +772,19 @@ pub(crate) fn step_bars(
         } else {
             accent
         };
-        p.rrect_gradient(bar, 3.0, shade(colour, 0.12), shade(colour, -0.12));
+        p.rrect_gradient(bar, 2.0, shade(colour, -0.05), shade(colour, -0.35));
+        if lit && h > 3.0 {
+            // a bright cap on the bar's top
+            let y = bar.top() + 1.0;
+            p.line_segment(
+                [Pos2::new(bar.left(), y), Pos2::new(bar.right(), y)],
+                Stroke::new(4.0, alpha(colour, 0.35)),
+            );
+            p.line_segment(
+                [Pos2::new(bar.left(), y), Pos2::new(bar.right(), y)],
+                Stroke::new(2.0, mix(colour, Color32::WHITE, 0.55)),
+            );
+        }
         if playing {
             p.rect_stroke(
                 c.expand(1.5),
