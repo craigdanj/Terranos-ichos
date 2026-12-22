@@ -118,6 +118,9 @@ impl Panel {
         self.time = app.time;
         app.begin_frame(dt);
 
+        // The app keeps its keys: with no DAW behind it, a key nobody handled
+        // makes the system play its alert. A plugin passes them on to the DAW.
+        ui.capture_keys(app.host.has_settings());
         // keys: shortcuts, the computer keyboard, Escape (not offscreen)
         if let Some(ctx) = ui.egui_ctx().cloned() {
             app.shortcuts(&ctx);
