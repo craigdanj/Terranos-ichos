@@ -5,7 +5,7 @@
 use super::plugin_host::PluginHost;
 use super::{App, HEIGHT, Host, MIN_SCALE, WIDTH, fit_scale, install_theme};
 use crate::plugin::Handles;
-use ichos::gui::{create_resizable_editor_with_min_size, gui_host};
+use ichos::gui::{EguiEditor, gui_host};
 use ichos::params::Param;
 
 
@@ -80,7 +80,7 @@ pub fn create(handles: Handles) -> Box<dyn ichos::Editor> {
     let size = ((WIDTH * OPEN_SCALE) as u32, (HEIGHT * OPEN_SCALE) as u32);
     // Below the smallest interface scale the design no longer fits.
     let min_size = ((WIDTH * MIN_SCALE) as u32, (HEIGHT * MIN_SCALE) as u32);
-    create_resizable_editor_with_min_size(size, min_size, SendState(State { handles, app: None, gestures }), |ui, s| {
+    EguiEditor::new(size, SendState(State { handles, app: None, gestures }), |ui, s| {
         let s = &mut s.0;
         let ctx = ui.ctx().clone();
         let app = s.app.get_or_insert_with(|| {
@@ -125,6 +125,8 @@ pub fn create(handles: Handles) -> Box<dyn ichos::Editor> {
             *n = app.preset_name().to_string();
         }
     })
+    .with_resizing(min_size)
+    .boxed()
 }
 
 

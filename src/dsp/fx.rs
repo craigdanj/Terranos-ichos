@@ -402,9 +402,9 @@ impl SpaceFx {
         self.channels = channels;
         self.apply();
         match &mut self.fx {
-            Space::Chorus(c) => c.prepare(sr, channels),
-            Space::Phaser(f) => f.prepare(sr, channels),
-            Space::Reverb(r) => r.prepare(sr, channels),
+            Space::Chorus(c) => c.prepare(sr as f64, channels),
+            Space::Phaser(f) => f.prepare(sr as f64, channels),
+            Space::Reverb(r) => r.prepare(sr as f64, channels),
         }
     }
 

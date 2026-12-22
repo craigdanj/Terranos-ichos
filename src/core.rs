@@ -163,6 +163,7 @@ impl MidiMessage {
             // Terranos doesn't declare polyphonic modulation, so hosts send
             // no ParamMod; NoteEnd only ever goes out to the host
             K::ProgramChange { .. } | K::NoteEnd { .. } | K::ParamMod { .. } => return None,
+            _ => return None,
         })
     }
 }

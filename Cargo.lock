@@ -956,6 +956,7 @@ name = "crug"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "png",
 ]
 
 [[package]]
@@ -1850,7 +1851,9 @@ dependencies = [
 name = "ichos-core"
 version = "0.2.0"
 dependencies = [
+ "ichos-dsp",
  "ichos-params",
+ "libloading",
  "rtrb",
 ]
 
