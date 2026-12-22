@@ -230,6 +230,10 @@ impl<'a> PKnob<'a> {
             k = k.step(s);
         }
         let unit = info.unit;
+        let reading = match &self.fmt {
+            Some(f) => f(v0),
+            None => fmt_value(v0, unit),
+        };
         k = match self.fmt {
             Some(f) => k.formatter(f),
             None => k.formatter(move |x| fmt_value(x, unit)),
@@ -269,8 +273,26 @@ impl<'a> PKnob<'a> {
                 }
             }
         }
-        let cell = place(k.labelled_size(ui));
+        let size = k.labelled_size(ui);
+        let cell = place(size);
         let r = k.show_labelled(ui, cell);
+        // the value, quietly, under the label
+        {
+            let theme = ui.theme().clone();
+            let pal = &theme.palette;
+            let style = theme
+                .typography
+                .scale()
+                .size(10.0)
+                .color(alpha(pal.text_dim, 0.85));
+            let y = cell.center().y + size.y * 0.5 + 1.0;
+            ui.text(
+                Pos2::new(cell.center().x, y),
+                Align2::CENTER_TOP,
+                &reading,
+                &style,
+            );
+        }
         // ignore float noise from the knob's own value mapping
         if r.changed && (v - v0).abs() > 1e-6 * v0.abs().max(1.0) {
             let _ = self.p.set(v);
@@ -1034,6 +1056,33 @@ pub(crate) fn cpu_meter(ui: &mut Ui<'_>, panel: &mut Panel, rect: Rect, shared: 
 }
 
 /// The tempo: editable BPM, or the host's tempo when hosted.
+/// Up and down arrows stacked in `rect`, at the right of a number box.
+/// Returns +1 or -1 on the frame one is pressed.
+pub(crate) fn stepper(ui: &mut Ui<'_>, rect: Rect) -> i32 {
+    let theme = ui.theme().clone();
+    let pal = &theme.palette;
+    let half = rect.height() * 0.5;
+    let up = Rect::from_min_size(rect.min, Vec2::new(rect.width(), half));
+    let down = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.top() + half),
+        Vec2::new(rect.width(), half),
+    );
+    let mut step = 0;
+    for (r, icon, dir) in [(up, Icon::ChevronUp, 1), (down, Icon::ChevronDown, -1)] {
+        let hovered = ui.hovers(r);
+        if hovered {
+            ui.set_cursor(MouseCursor::Hand);
+        }
+        if ui.pressed_in(r) {
+            step = dir;
+        }
+        let ink = if hovered { pal.text } else { pal.text_dim };
+        let glyph = Rect::from_center_size(r.center(), Vec2::splat(half.min(10.0) + 2.0));
+        ichos::vello::paint_icon(&mut ui.painter(), icon, glyph, ink);
+    }
+    step
+}
+
 pub(crate) fn tempo_box(
     ui: &mut Ui<'_>,
     panel: &mut Panel,
@@ -1055,13 +1104,19 @@ pub(crate) fn tempo_box(
         panel.tip(ui, rect, "Tempo follows the host");
     } else {
         let mut t = params.bpm.get();
+        let arrows = Rect::from_min_max(Pos2::new(rect.right() - 16.0, rect.top()), rect.max);
+        let field = Rect::from_min_max(rect.min, Pos2::new(arrows.left() - 2.0, rect.bottom()));
         let r = NumberBox::value(&mut t, 40.0..=240.0)
             .decimals(1)
             .unit("BPM")
             .id(Id::new("tempo"))
-            .show(ui, rect);
+            .show(ui, field);
         if r.changed {
             let _ = params.bpm.set(t.clamp(40.0, 240.0));
+        }
+        let step = stepper(ui, arrows);
+        if step != 0 {
+            let _ = params.bpm.set((t.round() + step as f32).clamp(40.0, 240.0));
         }
         panel.tip(
             ui,

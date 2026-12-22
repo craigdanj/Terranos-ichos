@@ -633,7 +633,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         })
         .collect();
     let before = bands.clone();
-    let eq = Rect::from_min_size(body.min, Vec2::new(body.width(), 100.0));
+    let eq = Rect::from_min_size(body.min, Vec2::new(body.width(), 90.0));
     EqEditor::new(&mut bands)
         .db_range(24.0)
         .accent(Color32::from_gray(235))
@@ -683,7 +683,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
                 knob(&f.key, "KEYTRACK", 40.0, c),
             ],
         );
-        y += 124.0;
+        y += 129.0;
     }
 }
 
@@ -867,7 +867,7 @@ fn macros_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
             panel,
             SRC_MACRO + i,
             MACRO_COLOURS[i],
-            Pos2::new(c - cw * 0.5, body.top() + 112.0),
+            Pos2::new(c - cw * 0.5, body.top() + 122.0),
         );
     }
 }
@@ -1052,8 +1052,16 @@ pub(crate) fn mod_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         .map(|s| (0..ND).map(|d| params.amount(s, d).get()).collect())
         .collect();
     let before = mx.clone();
+    let rows: Vec<Color32> = (0..NS)
+        .map(|s| match s.checked_sub(SRC_MACRO) {
+            Some(i) if i < 4 => MACRO_COLOURS[i],
+            _ => col::MOD,
+        })
+        .collect();
     ModMatrix::new(&mut mx, &SOURCES, &DESTS)
         .accent(col::MOD)
+        .row_colors(&rows)
+        .ticks(true)
         .show(ui, grid);
     for s in 0..NS {
         for d in 0..ND {
@@ -1095,7 +1103,7 @@ pub(crate) fn mod_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     for s in 0..NS {
         let cy = body.top() + row_h * (s as f32 + 0.5);
         let c = if (SRC_MACRO..SRC_MACRO + 4).contains(&s) {
-            col::MACRO
+            MACRO_COLOURS[s - SRC_MACRO]
         } else {
             col::MOD
         };
@@ -1502,14 +1510,20 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             Pos2::new(x0 + i as f32 * (cell_w + gap), ty),
             Vec2::new(cell_w, 28.0),
         );
+        let arrows = Rect::from_min_max(Pos2::new(r.right() - 14.0, r.top()), r.max);
+        let field = Rect::from_min_max(r.min, Pos2::new(arrows.left() - 1.0, r.bottom()));
         if NumberBox::value(&mut t, -12.0..=12.0)
             .decimals(0)
             .unit(unit)
             .id(Id::new(("trans", i)))
-            .show(ui, r)
+            .show(ui, field)
             .changed
         {
             let _ = st.trans.set(t.round());
+        }
+        let step = super::widgets::stepper(ui, arrows);
+        if step != 0 {
+            let _ = st.trans.set((t.round() + step as f32).clamp(-12.0, 12.0));
         }
     }
     hint(
@@ -1890,13 +1904,12 @@ pub(crate) fn fx_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     let y = PAGE.top() + 38.0 + 2.0 * (h + GAP);
     let m = Module::new("").show(ui, rect(PAGE.left(), y, PAGE.right(), PAGE.bottom()));
     let body = m.body;
-    let vol_w = 76.0;
-    let meters_w = 40.0;
+    let meters_w = 30.0;
     let gon = body.height();
     let spec_r = rect(
         body.left(),
         body.top(),
-        body.right() - vol_w - meters_w - gon - 3.0 * GAP,
+        body.right() - meters_w - gon - 2.0 * GAP,
         body.bottom(),
     );
     let spec = app.analysis.spectrum.clone();
@@ -1923,11 +1936,4 @@ pub(crate) fn fx_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             .show(ui, rect(x, body.top(), x + 12.0, body.bottom() - 16.0));
     }
     caption(ui, Pos2::new(mx, body.bottom() - 6.0), "L    R");
-    knob(&params.volume, "VOLUME", 46.0, col::E2).show(
-        ui,
-        standing(Pos2::new(body.right() - vol_w * 0.5, body.bottom())),
-        &params,
-        &shared,
-        panel,
-    );
 }
