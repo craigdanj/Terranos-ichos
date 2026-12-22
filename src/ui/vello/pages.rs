@@ -176,7 +176,7 @@ fn mseg_options(ui: &mut Ui<'_>, panel: &mut Panel, m: &MsegParams, which: usize
 // ===========================================================================
 
 pub(crate) fn synth_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
-    let (top, mid) = (PAGE.top(), 480.0);
+    let (top, mid) = (PAGE.top(), 494.0);
     let w = 452.0;
     let x = PAGE.left();
     engine_module(ui, app, panel, 0, rect(x, top, x + w, mid));
