@@ -215,6 +215,7 @@ impl<'a> PKnob<'a> {
             .label(self.label)
             .accent(self.accent)
             .arc(true)
+            .show_value(false)
             .id(Id::new(("pknob", info.id)));
         if self.log {
             k = k.logarithmic();
@@ -230,14 +231,6 @@ impl<'a> PKnob<'a> {
             k = k.step(s);
         }
         let unit = info.unit;
-        let reading = match &self.fmt {
-            Some(f) => f(v0),
-            None => fmt_value(v0, unit),
-        };
-        k = match self.fmt {
-            Some(f) => k.formatter(f),
-            None => k.formatter(move |x| fmt_value(x, unit)),
-        };
         if let Some(d) = self.dest {
             // normalised knob units per unit of the destination's scaled offset
             let per = if norm {
@@ -276,15 +269,20 @@ impl<'a> PKnob<'a> {
         let size = k.labelled_size(ui);
         let cell = place(size);
         let r = k.show_labelled(ui, cell);
-        // the value, quietly, under the label
+        // the value under the label, lit while the knob is hovered or turned
         {
+            let reading = match &self.fmt {
+                Some(f) => f(v),
+                None => fmt_value(v, unit),
+            };
+            let lit = r.hovered || r.dragged;
             let theme = ui.theme().clone();
             let pal = &theme.palette;
-            let style = theme
-                .typography
-                .scale()
-                .size(10.0)
-                .color(alpha(pal.text_dim, 0.85));
+            let style = theme.typography.scale().size(10.0).color(if lit {
+                self.accent
+            } else {
+                alpha(pal.text_dim, 0.85)
+            });
             let y = cell.center().y + size.y * 0.5 + 1.0;
             ui.text(
                 Pos2::new(cell.center().x, y),
