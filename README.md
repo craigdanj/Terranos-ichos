@@ -1,7 +1,9 @@
 # Terranos
 
 A polyphonic **wavetable synthesizer**, as a desktop app and a **CLAP, VST3 and AU plugin**.
-Audio and plugin formats come from **Ichos**; the interface is built with **crug**.
+Audio, plugin formats and the interface come from **Ichos**: the panel is drawn on
+the GPU with Ichos's Vello renderer (wgpu), with the **crug** panel kept as a
+fallback where Vello can't run.
 
 ![Synth page](docs/synth.png)
 
@@ -34,14 +36,13 @@ Play with the on-screen keyboard, a MIDI controller, or the computer keyboard
 audio-device and MIDI-input settings. If no output can be opened, Terranos runs
 in **preview mode**: everything works, including the meters and the live
 modulation display, but the audio is discarded. The app remembers your audio
-output, MIDI input, last preset, window size, interface size and MIDI-learn
+output, MIDI input, last preset, window size and MIDI-learn
 links in `~/.terranos/settings.json`, and the sound exactly as you left it,
 unsaved edits included, in `~/.terranos/session.ichosstate`.
 
-The window is freely resizable: by default the interface scales to fit it
-(centred if the shape differs), or pick a fixed size (75–200%) in ⚙ →
-**Interface size**. ⌘+ / ⌘− step through sizes and ⌘0 returns to fitting the
-window (Ctrl on Windows and Linux).
+The window is resizable: drag its corner and the whole interface scales with it,
+sharp at any size, down to half size. It opens at 75% the first time and at the
+size you left it after that.
 
 ## Sound engine
 
@@ -76,8 +77,8 @@ window (Ctrl on Windows and Linux).
   (*Engine 1 Position*, *Mod LFO 1 > F1 CUT*, *Arp Step 3 Velocity*);
 * the full sound saved with the host project (preset JSON);
 * host tempo and song position drive synced LFOs, the delay and the arp;
-* the crug interface in the host's window, through a port of `egui-baseview`
-  to egui 0.38 (`plugin/src/editor`, MIT) with selectable interface sizes.
+* the same Vello interface in the host's window, resizable from its corner
+  (the crug panel opens instead where the host's graphics can't run Vello).
 
 VST3 and AUv2 come from [clap-wrapper](https://github.com/free-audio/clap-wrapper)
 in its "clap-first" mode (`plugin/wrapper/`): cargo builds the plugin as a
@@ -141,8 +142,9 @@ alone.
 | `src/plugin.rs` | Terranos as an Ichos plugin: events, transport, saved state; CLAP/VST3/LV2 exports |
 | `src/presets.rs` | Factory presets, JSON save/load, search, favourites, randomiser |
 | `src/library.rs` | The preset library (36 sounds) |
-| `src/ui/` | crug interface: pages, parameter-bound controls, analysis, undo history (`history.rs`); `standalone.rs` (the desktop window, playing through an Ichos `Session`) and `settings.rs` (its saved settings) |
-| `src/ui/plugin_editor.rs` | The plugin editor (Ichos egui window) |
+| `src/ui/vello/` | The Vello interface: the header and pages (`pages.rs`), parameter-bound widgets and source chips (`widgets.rs`), menus (`menu.rs`), the MSEG editor (`mseg.rs`), and the settings, save, preset-browser and wavetable-editor windows (`dialogs.rs`) |
+| `src/ui/` | The app state both panels share, and the crug fallback panel: pages, parameter-bound controls, analysis, undo history (`history.rs`); `standalone.rs` (the desktop window, playing through an Ichos `Session`) and `settings.rs` (its saved settings) |
+| `src/ui/plugin_editor.rs` | The plugin editor: the Vello panel, reporting changes to the host |
 | `src/ui/plugin_host.rs` | What the interface needs from a running instance |
 
 **Real-time rules:** the audio callback never allocates, locks or does I/O. The

@@ -5,7 +5,7 @@ use super::col;
 use crate::wavetables::{DISPLAY_LEN, FRAME_LEN};
 use crate::wtedit::{self, Basic, Draft, HARMONIC_VIEW, MAX_FRAMES};
 use crug::prelude::*;
-use egui::{pos2, vec2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 /// What the window asks the app to do.
 pub enum Action {
@@ -19,15 +19,15 @@ pub struct WtEditor {
     pub engine: usize,
     pub draft: Draft,
     pub frame: usize,
-    spread_to: usize,
-    audio_frames: usize,
+    pub(crate) spread_to: usize,
+    pub(crate) audio_frames: usize,
     /// Pitch for audio analysis in Hz; 0 = detect.
-    pitch: f32,
-    last: Option<(f32, f32)>,
+    pub(crate) pitch: f32,
+    pub(crate) last: Option<(f32, f32)>,
     pub status: String,
-    undo: Vec<Draft>,
-    preview: Vec<Vec<f32>>,
-    preview_dirty: bool,
+    pub(crate) undo: Vec<Draft>,
+    pub(crate) preview: Vec<Vec<f32>>,
+    pub(crate) preview_dirty: bool,
 }
 
 impl WtEditor {
@@ -47,7 +47,7 @@ impl WtEditor {
         }
     }
 
-    fn checkpoint(&mut self) {
+    pub(crate) fn checkpoint(&mut self) {
         self.undo.push(self.draft.clone());
         if self.undo.len() > 40 {
             self.undo.remove(0);
@@ -55,17 +55,20 @@ impl WtEditor {
         self.preview_dirty = true;
     }
 
-    fn accent(&self) -> Color32 {
-        if self.engine == 0 {
-            col::E1
-        } else {
-            col::E2
-        }
+    pub(crate) fn accent(&self) -> Color32 {
+        if self.engine == 0 { col::E1 } else { col::E2 }
     }
 
     /// Load an audio file and turn it into frames.
     pub fn analyse_file(&mut self, path: &std::path::Path) {
-        match wtedit::read_mono(path).and_then(|(x, sr)| wtedit::from_audio(&x, sr, self.audio_frames, (self.pitch > 0.0).then_some(self.pitch))) {
+        match wtedit::read_mono(path).and_then(|(x, sr)| {
+            wtedit::from_audio(
+                &x,
+                sr,
+                self.audio_frames,
+                (self.pitch > 0.0).then_some(self.pitch),
+            )
+        }) {
             Ok(a) => {
                 self.checkpoint();
                 self.draft.frames = a.frames;
@@ -73,7 +76,11 @@ impl WtEditor {
                     self.draft.name = stem.to_string_lossy().to_string();
                 }
                 self.frame = 0;
-                self.status = format!("Analysed {} frames at {:.1} Hz", self.draft.frames.len(), a.f0);
+                self.status = format!(
+                    "Analysed {} frames at {:.1} Hz",
+                    self.draft.frames.len(),
+                    a.f0
+                );
             }
             Err(e) => self.status = format!("Couldn't analyse: {e}"),
         }
@@ -93,7 +100,12 @@ impl WtEditor {
                 self.frame = self.frame.min(self.draft.frames.len() - 1);
                 if self.preview_dirty {
                     let step = FRAME_LEN / DISPLAY_LEN;
-                    self.preview = self.draft.frames.iter().map(|f| (0..DISPLAY_LEN).map(|i| f[i * step]).collect()).collect();
+                    self.preview = self
+                        .draft
+                        .frames
+                        .iter()
+                        .map(|f| (0..DISPLAY_LEN).map(|i| f[i * step]).collect())
+                        .collect();
                     self.preview_dirty = false;
                 }
                 self.header(ui, accent);
@@ -104,8 +116,17 @@ impl WtEditor {
                     });
                     ui.vertical(|ui| {
                         let n = self.draft.frames.len();
-                        let mut pos = if n > 1 { self.frame as f32 / (n - 1) as f32 } else { 0.0 };
-                        let r = ui.add(WavetableView::new(&self.preview, &mut pos).size(Vec2::new(300.0, 190.0)).accent(accent).label(&self.draft.name));
+                        let mut pos = if n > 1 {
+                            self.frame as f32 / (n - 1) as f32
+                        } else {
+                            0.0
+                        };
+                        let r = ui.add(
+                            WavetableView::new(&self.preview, &mut pos)
+                                .size(Vec2::new(300.0, 190.0))
+                                .accent(accent)
+                                .label(&self.draft.name),
+                        );
                         if r.changed() {
                             self.frame = (pos * (n - 1) as f32).round() as usize;
                         }
@@ -116,7 +137,16 @@ impl WtEditor {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(&self.status).small().weak());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(PillButton::new(format!("SAVE & USE ON ENGINE {}", self.engine + 1)).accent(accent)).clicked() {
+                        if ui
+                            .add(
+                                PillButton::new(format!(
+                                    "SAVE & USE ON ENGINE {}",
+                                    self.engine + 1
+                                ))
+                                .accent(accent),
+                            )
+                            .clicked()
+                        {
                             action = Action::Save;
                         }
                         if ui.add(PillButton::new("CANCEL")).clicked() {
@@ -138,14 +168,24 @@ impl WtEditor {
             ui.add_space(16.0);
             crug::caption(ui, "FRAME");
             let n = self.draft.frames.len();
-            if ui.add(IconButton::new(Icon::ChevronLeft).diameter(22.0)).clicked() {
+            if ui
+                .add(IconButton::new(Icon::ChevronLeft).diameter(22.0))
+                .clicked()
+            {
                 self.frame = self.frame.saturating_sub(1);
             }
             ui.label(egui::RichText::new(format!("{:>3} / {}", self.frame + 1, n)).monospace());
-            if ui.add(IconButton::new(Icon::ChevronRight).diameter(22.0)).clicked() {
+            if ui
+                .add(IconButton::new(Icon::ChevronRight).diameter(22.0))
+                .clicked()
+            {
                 self.frame = (self.frame + 1).min(n - 1);
             }
-            if ui.add_enabled(n < MAX_FRAMES, egui::Button::new("Duplicate")).on_hover_text("Copy this frame and insert it after").clicked() {
+            if ui
+                .add_enabled(n < MAX_FRAMES, egui::Button::new("Duplicate"))
+                .on_hover_text("Copy this frame and insert it after")
+                .clicked()
+            {
                 self.checkpoint();
                 self.frame = self.draft.duplicate(self.frame);
             }
@@ -153,7 +193,10 @@ impl WtEditor {
                 self.checkpoint();
                 self.draft.remove(self.frame);
             }
-            if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() {
+            if ui
+                .add_enabled(!self.undo.is_empty(), egui::Button::new("Undo"))
+                .clicked()
+            {
                 if let Some(d) = self.undo.pop() {
                     self.draft = d;
                     self.preview_dirty = true;
@@ -169,8 +212,18 @@ impl WtEditor {
         let pal = &theme.palette;
         let (rect, r) = ui.allocate_exact_size(vec2(640.0, 268.0), Sense::click_and_drag());
         let inner = rect.shrink2(vec2(10.0, 12.0));
-        let to_screen = |i: usize, y: f32| pos2(inner.left() + i as f32 / (FRAME_LEN - 1) as f32 * inner.width(), inner.center().y - y * inner.height() * 0.5);
-        let to_draft = |p: Pos2| (((p.x - inner.left()) / inner.width()).clamp(0.0, 1.0), (-(p.y - inner.center().y) / (inner.height() * 0.5)).clamp(-1.0, 1.0));
+        let to_screen = |i: usize, y: f32| {
+            pos2(
+                inner.left() + i as f32 / (FRAME_LEN - 1) as f32 * inner.width(),
+                inner.center().y - y * inner.height() * 0.5,
+            )
+        };
+        let to_draft = |p: Pos2| {
+            (
+                ((p.x - inner.left()) / inner.width()).clamp(0.0, 1.0),
+                (-(p.y - inner.center().y) / (inner.height() * 0.5)).clamp(-1.0, 1.0),
+            )
+        };
         if r.drag_started() || (r.clicked() && self.last.is_none()) {
             self.checkpoint();
             self.last = r.interact_pointer_pos().map(to_draft);
@@ -191,16 +244,31 @@ impl WtEditor {
         crug::paint::inner_shadow(&p, rect, 10.0, 0.6);
         for i in 0..=8 {
             let x = inner.left() + inner.width() * i as f32 / 8.0;
-            p.line_segment([pos2(x, inner.top()), pos2(x, inner.bottom())], Stroke::new(1.0, pal.grid));
+            p.line_segment(
+                [pos2(x, inner.top()), pos2(x, inner.bottom())],
+                Stroke::new(1.0, pal.grid),
+            );
         }
         for y in [-1.0, -0.5, 0.0, 0.5, 1.0] {
             let yy = inner.center().y - y * inner.height() * 0.5;
-            p.line_segment([pos2(inner.left(), yy), pos2(inner.right(), yy)], Stroke::new(if y == 0.0 { 1.5 } else { 1.0 }, pal.grid));
+            p.line_segment(
+                [pos2(inner.left(), yy), pos2(inner.right(), yy)],
+                Stroke::new(if y == 0.0 { 1.5 } else { 1.0 }, pal.grid),
+            );
         }
-        let line = |f: &[f32]| -> Vec<Pos2> { (0..FRAME_LEN).step_by(4).chain([FRAME_LEN - 1]).map(|i| to_screen(i, f[i])).collect() };
+        let line = |f: &[f32]| -> Vec<Pos2> {
+            (0..FRAME_LEN)
+                .step_by(4)
+                .chain([FRAME_LEN - 1])
+                .map(|i| to_screen(i, f[i]))
+                .collect()
+        };
         for nb in [self.frame.wrapping_sub(1), self.frame + 1] {
             if let Some(f) = self.draft.frames.get(nb) {
-                p.add(egui::Shape::line(line(f), Stroke::new(1.0, crug::paint::alpha(accent, 0.25))));
+                p.add(egui::Shape::line(
+                    line(f),
+                    Stroke::new(1.0, crug::paint::alpha(accent, 0.25)),
+                ));
             }
         }
         crug::paint::glow_curve(&p, line(&self.draft.frames[self.frame]), 2.0, accent, 0.5);
@@ -220,7 +288,13 @@ impl WtEditor {
         let w = rect.width() / HARMONIC_VIEW as f32;
         // log-ish display so quiet harmonics stay visible: 0 dB at the top, −60 at the bottom
         let to_h = |a: f32| ((20.0 * a.max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
-        let from_h = |t: f32| if t <= 0.01 { 0.0 } else { 10f32.powf((t * 60.0 - 60.0) / 20.0) };
+        let from_h = |t: f32| {
+            if t <= 0.01 {
+                0.0
+            } else {
+                10f32.powf((t * 60.0 - 60.0) / 20.0)
+            }
+        };
         if r.drag_started() || r.clicked() {
             self.checkpoint();
         }
@@ -237,10 +311,19 @@ impl WtEditor {
         for (i, a) in h.iter().enumerate() {
             let t = to_h(*a);
             let x0 = rect.left() + i as f32 * w + 2.0;
-            let bar = Rect::from_min_max(pos2(x0, rect.bottom() - t * (rect.height() - 4.0) - 2.0), pos2(x0 + w - 4.0, rect.bottom() - 2.0));
+            let bar = Rect::from_min_max(
+                pos2(x0, rect.bottom() - t * (rect.height() - 4.0) - 2.0),
+                pos2(x0 + w - 4.0, rect.bottom() - 2.0),
+            );
             p.rect_filled(bar, 2.0, crug::paint::alpha(accent, 0.35 + 0.5 * t));
             if i % 4 == 0 || i == 0 {
-                p.text(pos2(x0 + 1.0, rect.top() + 2.0), egui::Align2::LEFT_TOP, format!("{}", i + 1), egui::FontId::proportional(8.0), pal.text_dim);
+                p.text(
+                    pos2(x0 + 1.0, rect.top() + 2.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("{}", i + 1),
+                    egui::FontId::proportional(8.0),
+                    pal.text_dim,
+                );
             }
         }
     }
@@ -255,13 +338,21 @@ impl WtEditor {
                     self.draft.fill(self.frame, b);
                 }
             }
-            if ui.add(PillButton::new("SMOOTH").accent(accent)).on_hover_text("Halve the number of harmonics: softens a drawn frame").clicked() {
+            if ui
+                .add(PillButton::new("SMOOTH").accent(accent))
+                .on_hover_text("Halve the number of harmonics: softens a drawn frame")
+                .clicked()
+            {
                 self.checkpoint();
                 let h = self.draft.harmonics(self.frame, FRAME_LEN / 2 - 1);
                 let top = h.iter().rposition(|a| *a > 1e-3).unwrap_or(1) + 1;
                 self.draft.smooth(self.frame, (top / 2).max(1));
             }
-            if ui.add(PillButton::new("NORMALISE").accent(accent)).on_hover_text("Remove DC offset and scale to full level").clicked() {
+            if ui
+                .add(PillButton::new("NORMALISE").accent(accent))
+                .on_hover_text("Remove DC offset and scale to full level")
+                .clicked()
+            {
                 self.checkpoint();
                 self.draft.normalise(self.frame);
             }
@@ -284,16 +375,41 @@ impl WtEditor {
         crug::caption(ui, "FROM AUDIO (spectral analysis)");
         ui.horizontal(|ui| {
             let mut n = self.audio_frames as f32;
-            if ui.add(NumberBox::new(&mut n, 1.0..=256.0).speed(0.3).decimals(0).unit("fr").width(64.0)).on_hover_text("Frames to take across the recording").changed() {
+            if ui
+                .add(
+                    NumberBox::new(&mut n, 1.0..=256.0)
+                        .speed(0.3)
+                        .decimals(0)
+                        .unit("fr")
+                        .width(64.0),
+                )
+                .on_hover_text("Frames to take across the recording")
+                .changed()
+            {
                 self.audio_frames = n as usize;
             }
-            ui.add(NumberBox::new(&mut self.pitch, 0.0..=2000.0).speed(0.5).decimals(1).unit("Hz").width(80.0)).on_hover_text("Pitch of the recording; 0 = detect it");
+            ui.add(
+                NumberBox::new(&mut self.pitch, 0.0..=2000.0)
+                    .speed(0.5)
+                    .decimals(1)
+                    .unit("Hz")
+                    .width(80.0),
+            )
+            .on_hover_text("Pitch of the recording; 0 = detect it");
         });
         if ui.add(PillButton::new("ANALYSE AUDIO FILE…").accent(accent)).on_hover_text("Pick a .wav of a pitched sound: each frame is one cycle rebuilt from its harmonics").clicked() {
             if let Some(path) = rfd::FileDialog::new().add_filter("Audio (WAV)", &["wav", "WAV"]).set_title("Wavetable from audio").pick_file() {
                 self.analyse_file(&path);
             }
         }
-        ui.label(egui::RichText::new(if self.pitch > 0.0 { "Pitch set by hand".to_string() } else { "Pitch: detected automatically".to_string() }).small().weak());
+        ui.label(
+            egui::RichText::new(if self.pitch > 0.0 {
+                "Pitch set by hand".to_string()
+            } else {
+                "Pitch: detected automatically".to_string()
+            })
+            .small()
+            .weak(),
+        );
     }
 }

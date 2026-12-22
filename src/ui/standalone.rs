@@ -1,39 +1,19 @@
-//! The desktop app: an eframe window around [`App`], with audio devices and MIDI.
+//! The desktop app: the interface in its own window, playing through an
+//! Ichos [`Session`] with a choice of audio output and MIDI input.
 
 use super::plugin_host::PluginHost;
 use super::settings::{self, Settings};
-use super::{install_theme, App, Host};
+use super::{App, DeviceAction, Devices, Host, Shell, ShellCell};
 use crate::dsp::TapConsumer;
 use crate::params::Params;
 use crate::plugin::Terranos;
 use crate::wavetables::Bank;
-use ichos::standalone::{SavedState, Session, SessionState};
-use std::sync::atomic::{AtomicU32, Ordering};
+use ichos::standalone::{Session, SessionState};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the sound is saved while the app runs (and always on quit).
 const AUTOSAVE_EVERY: Duration = Duration::from_secs(10);
-
-/// Interface sizes offered in Audio & MIDI settings (0 = fit the window).
-const SCALES: [(f32, &str); 6] = [(0.0, "Fit window"), (0.75, "75%"), (1.0, "100%"), (1.25, "125%"), (1.5, "150%"), (2.0, "200%")];
-/// Steps for ⌘+ / ⌘−.
-const STEPS: [f32; 9] = [0.5, 0.625, 0.75, 0.875, 1.0, 1.25, 1.5, 1.75, 2.0];
-
-/// The chosen interface scale, shared by the settings window and the main
-/// window: 0.0 means "fit the window".
-#[derive(Clone, Default)]
-struct Scale(Arc<AtomicU32>);
-
-impl Scale {
-    fn get(&self) -> Option<f32> {
-        let v = f32::from_bits(self.0.load(Ordering::Relaxed));
-        (v > 0.0).then_some(v.clamp(super::MIN_SCALE, super::MAX_SCALE))
-    }
-    fn set(&self, v: Option<f32>) {
-        self.0.store(v.unwrap_or(0.0).to_bits(), Ordering::Relaxed);
-    }
-}
 
 pub struct Options {
     pub params: Arc<Params>,
@@ -41,6 +21,7 @@ pub struct Options {
     pub device: Option<usize>,
     pub midi: Option<usize>,
     pub no_audio: bool,
+    /// Draw the interface to this PNG and quit.
     pub screenshot: Option<String>,
     pub page: Option<String>,
     pub preset: Option<String>,
@@ -49,7 +30,7 @@ pub struct Options {
     pub notes: Vec<String>,
 }
 
-/// The audio session plus the Audio & MIDI settings window.
+/// The audio session, behind the settings window.
 struct DeviceHost {
     inner: PluginHost,
     session: Session<Terranos>,
@@ -60,14 +41,16 @@ struct DeviceHost {
     wanted_output: Option<String>,
     wanted_midi: Option<String>,
     status: String,
-    scale: Scale,
 }
 
 impl DeviceHost {
     /// (Re)starts audio on the wanted output, if it's connected, else the
     /// system default; falls back to preview mode when there's no device.
     fn start(&mut self, live: bool) {
-        let name = self.wanted_output.clone().filter(|n| self.devices.contains(n));
+        let name = self
+            .wanted_output
+            .clone()
+            .filter(|n| self.devices.contains(n));
         if !live {
             self.session.start_preview();
             self.status = "Preview mode (audio disabled)".into();
@@ -75,7 +58,11 @@ impl DeviceHost {
         }
         match self.session.start(name.as_deref()) {
             Ok(()) => {
-                if let SessionState::Live { device, sample_rate } = self.session.state() {
+                if let SessionState::Live {
+                    device,
+                    sample_rate,
+                } = self.session.state()
+                {
                     self.status = format!("{device} · {sample_rate} Hz");
                 }
             }
@@ -87,8 +74,12 @@ impl DeviceHost {
     }
 
     fn connect_midi(&mut self) -> Option<String> {
-        let ports: Vec<String> =
-            self.wanted_midi.iter().filter(|m| self.midi_ports.contains(m)).cloned().collect();
+        let ports: Vec<String> = self
+            .wanted_midi
+            .iter()
+            .filter(|m| self.midi_ports.contains(m))
+            .cloned()
+            .collect();
         let errors = self.session.connect_midi(&ports);
         errors.first().map(|(name, e)| format!("MIDI {name}: {e}"))
     }
@@ -122,114 +113,91 @@ impl Host for DeviceHost {
     fn device_names(&self) -> (Option<String>, Option<String>) {
         (self.wanted_output.clone(), self.wanted_midi.clone())
     }
-    fn settings_ui(&mut self, ui: &mut egui::Ui) -> Option<String> {
-        let mut message = None;
-        ui.label(egui::RichText::new(&self.status).weak());
-        ui.add_space(6.0);
-        let current = self.wanted_output.clone().unwrap_or_else(|| "System default".into());
-        let mut pick: Option<Option<String>> = None;
-        egui::ComboBox::from_label("Output")
-            .selected_text(current)
-            .width(260.0)
-            .show_ui(ui, |ui| {
-                if ui.selectable_label(self.wanted_output.is_none(), "System default").clicked() {
-                    pick = Some(None);
-                }
-                for d in &self.devices {
-                    if ui.selectable_label(self.wanted_output.as_ref() == Some(d), d).clicked() {
-                        pick = Some(Some(d.clone()));
-                    }
-                }
-            });
-        if let Some(d) = pick {
-            self.wanted_output = d;
-            self.start(true);
-        }
-        let midi_name = self.wanted_midi.clone().unwrap_or_else(|| "None".into());
-        let mut mpick: Option<Option<String>> = None;
-        egui::ComboBox::from_label("MIDI input")
-            .selected_text(midi_name)
-            .width(260.0)
-            .show_ui(ui, |ui| {
-                if ui.selectable_label(self.wanted_midi.is_none(), "None").clicked() {
-                    mpick = Some(None);
-                }
-                for d in &self.midi_ports {
-                    if ui.selectable_label(self.wanted_midi.as_ref() == Some(d), d).clicked() {
-                        mpick = Some(Some(d.clone()));
-                    }
-                }
-            });
-        if let Some(m) = mpick {
-            self.wanted_midi = m;
-            message = Some(self.connect_midi().unwrap_or_else(|| "MIDI input changed".into()));
-        }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button("Restart audio").clicked() {
+    fn devices(&self) -> Option<Devices> {
+        Some(Devices {
+            status: self.status.clone(),
+            outputs: self.devices.clone(),
+            midi_inputs: self.midi_ports.clone(),
+            output: self.wanted_output.clone(),
+            midi_input: self.wanted_midi.clone(),
+        })
+    }
+    fn device_action(&mut self, action: DeviceAction) -> Option<String> {
+        match action {
+            DeviceAction::Output(o) => {
+                self.wanted_output = o;
                 self.start(true);
+                Some(self.status.clone())
             }
-            if ui.button("Refresh devices").clicked() {
+            DeviceAction::MidiInput(m) => {
+                self.wanted_midi = m;
+                Some(
+                    self.connect_midi()
+                        .unwrap_or_else(|| "MIDI input changed".into()),
+                )
+            }
+            DeviceAction::RestartAudio => {
+                self.start(true);
+                Some(self.status.clone())
+            }
+            DeviceAction::RefreshDevices => {
                 self.devices = Session::<Terranos>::output_devices();
                 self.midi_ports = Session::<Terranos>::midi_inputs();
+                None
             }
-            if ui.button("Panic (all notes off)").clicked() {
+            DeviceAction::Panic => {
                 self.inner.panic();
+                Some("All notes off".into())
             }
-        });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label("Interface size");
-            let now = self.scale.get();
-            for (v, name) in SCALES {
-                let want = (v > 0.0).then_some(v);
-                let on = match (now, want) {
-                    (None, None) => true,
-                    (Some(a), Some(b)) => (a - b).abs() < 0.01,
-                    _ => false,
-                };
-                if ui.selectable_label(on, name).clicked() {
-                    self.scale.set(want);
-                }
-            }
-        })
-        .response
-        .on_hover_text("Fit window: everything scales as you resize the window. A percentage keeps that size and resizes the window to match. Shortcuts: ⌘+ / ⌘− (Ctrl on Windows and Linux) to step, ⌘0 to fit");
-        ui.add_space(4.0);
-        ui.label(
-            egui::RichText::new(
-                "Computer keys: A W S E D F T G Y H U J K O L P ;   ·   Z / X = octave",
-            )
-            .weak(),
-        );
-        message
+        }
     }
 }
 
-struct Window {
-    app: App,
-    screenshot: Option<String>,
-    /// Remember settings (off for screenshot runs, so they don't touch yours).
-    remember: bool,
-    /// Settings as last written.
+/// Saves the app's settings once they've stopped changing for a second.
+struct Remember {
     saved: Settings,
-    /// When the settings started differing from `saved` (seconds).
-    dirty_since: Option<f64>,
-    /// For saving on exit.
-    ctx: Option<egui::Context>,
-    /// The whole sound, saved between launches (when remembering).
-    session_state: Option<Arc<SavedState>>,
-    scale: Scale,
-    /// The scale last applied, to notice a new choice.
-    applied: Option<Option<f32>>,
-    /// A fixed scale whose window size is still to be set (once the new
-    /// scale is in effect, since window sizes are given in scaled points).
-    resize_to: Option<f32>,
+    dirty_since: Option<Instant>,
+}
+
+impl Remember {
+    /// The settings as they are right now.
+    fn current(&self, app: &App) -> Settings {
+        let (output, midi_input) = app.host.device_names();
+        Settings {
+            output,
+            midi_input,
+            preset: Some(app.preset_name().to_string()).filter(|p| !p.is_empty()),
+            window: self.saved.window,
+            midi_map: crate::presets::export_midi_map(&app.params, &app.shared),
+            ui_scale: self.saved.ui_scale,
+        }
+    }
+
+    /// Save once changes have been stable for a second (or right away with `now`).
+    fn tick(&mut self, app: &mut App, now: bool) {
+        let cur = self.current(app);
+        if cur == self.saved {
+            self.dirty_since = None;
+            return;
+        }
+        let since = *self.dirty_since.get_or_insert_with(Instant::now);
+        if now || since.elapsed() > Duration::from_secs(1) {
+            match cur.save_to(&settings::path()) {
+                Ok(()) => self.saved = cur,
+                Err(e) => app.message = format!("Couldn't save settings: {e}"),
+            }
+            self.dirty_since = None;
+        }
+    }
 }
 
 pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
     let remember = o.screenshot.is_none();
-    let saved = if remember { Settings::load_from(&settings::path()) } else { Settings::default() };
+    let saved = if remember {
+        Settings::load_from(&settings::path())
+    } else {
+        Settings::default()
+    };
     let synth = Terranos::new(o.params.clone(), o.bank.clone());
     let handles = synth.handles();
     let shared = handles.shared.clone();
@@ -242,19 +210,29 @@ pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
         Some(i) => devices.get(i).cloned(),
         None => saved.output.clone(),
     };
-    if o.device.is_none() && saved.output.is_some() && settings::find(&devices, &saved.output).is_none() {
-        notes.push(format!("Saved output \"{}\" isn't connected; using the system default", saved.output.as_deref().unwrap_or("")));
+    if o.device.is_none()
+        && saved.output.is_some()
+        && settings::find(&devices, &saved.output).is_none()
+    {
+        notes.push(format!(
+            "Saved output \"{}\" isn't connected; using the system default",
+            saved.output.as_deref().unwrap_or("")
+        ));
     }
     let wanted_midi = match o.midi {
         Some(i) => midi_ports.get(i).cloned(),
         None => saved.midi_input.clone(),
     };
-    if o.midi.is_none() && saved.midi_input.is_some() && settings::find(&midi_ports, &saved.midi_input).is_none() {
-        notes.push(format!("Saved MIDI input \"{}\" isn't connected", saved.midi_input.as_deref().unwrap_or("")));
+    if o.midi.is_none()
+        && saved.midi_input.is_some()
+        && settings::find(&midi_ports, &saved.midi_input).is_none()
+    {
+        notes.push(format!(
+            "Saved MIDI input \"{}\" isn't connected",
+            saved.midi_input.as_deref().unwrap_or("")
+        ));
     }
     let preset = o.preset.clone().or_else(|| saved.preset.clone());
-    let scale = Scale::default();
-    scale.set(saved.ui_scale.filter(|_| remember));
     let session = Session::new(synth);
     // the sound as it was when the app last closed, tweaks and all; a preset
     // named on the command line starts from that preset instead
@@ -275,171 +253,91 @@ pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
         wanted_output,
         wanted_midi,
         status: String::new(),
-        scale: scale.clone(),
     };
     host.start(!o.no_audio);
     if let Some(e) = host.connect_midi() {
         notes.push(e);
     }
     // restored: the preset is only selected (for its name), not applied over the sound
-    let mut app = App::new(o.params, o.bank, shared, Box::new(host), preset.as_deref(), !restored, o.page.as_deref());
+    let mut app = App::new(
+        o.params,
+        o.bank,
+        shared,
+        Box::new(host),
+        preset.as_deref(),
+        !restored,
+        o.page.as_deref(),
+    );
     app.message = notes.join("; ");
     app.demo = o.demo;
-    let min = [super::WIDTH * super::MIN_SCALE, super::HEIGHT * super::MIN_SCALE];
-    let size = saved.window.filter(|_| remember).map(|[w, h]| [w.max(min[0]), h.max(min[1])]).unwrap_or([super::WIDTH, super::HEIGHT]);
-    let win = Window { app, screenshot: o.screenshot, remember, saved, dirty_since: None, ctx: None, session_state, scale, applied: None, resize_to: None };
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size(size)
-            .with_min_inner_size(min)
-            .with_resizable(true)
-            .with_title("Terranos")
-            .with_icon(std::sync::Arc::new(egui::IconData { rgba: crate::icon::rgba(256), width: 256, height: 256 }))
-            .with_drag_and_drop(true),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "Terranos",
-        options,
-        Box::new(|cc| {
-            install_theme(&cc.egui_ctx);
-            // Terranos handles ⌘+ / ⌘− / ⌘0 itself (see Window::scale_ui)
-            cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-            Ok(Box::new(win))
-        }),
-    )?;
+
+    if let Some(path) = &o.screenshot {
+        return screenshot(app, path);
+    }
+
+    let open = saved.window.map(|[w, h]| (w as u32, h as u32));
+    let mut keep = remember.then_some(Remember {
+        saved,
+        dirty_since: None,
+    });
+    let after: super::AfterFrame = Box::new(move |app, _host, _pointer_down| {
+        if let Some(keep) = keep.as_mut() {
+            keep.tick(app, false);
+        }
+    });
+    let cell = ShellCell::new(app, Some(after));
+    let mut editor = super::editor(cell.clone(), open);
+    let result = editor.run_window("Terranos", Arc::new(ichos::DirectHost));
+    // the window has closed: save what's changed since the last save
+    if remember {
+        cell.with(|shell| {
+            let mut last = Remember {
+                saved: Settings::load_from(&settings::path()),
+                dirty_since: None,
+            };
+            last.tick(&mut shell.app, true);
+        });
+    }
+    drop(editor);
+    if let Some(Err(e)) = session_state.as_ref().map(|s| s.save()) {
+        eprintln!("terranos: couldn't save the session: {e}");
+    }
     if let Some(autosave) = autosave {
         autosave.finish()?;
     }
+    result.map_err(|e| e.0.into())
+}
+
+/// Plays for a moment (so the scopes and meters have something to show,
+/// with `--demo`), then draws the interface to a PNG.
+fn screenshot(app: App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let mut shell = Shell {
+        app,
+        after_frame: None,
+    };
+    for _ in 0..45 {
+        shell.app.begin_frame(1.0 / 60.0);
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    let mut panel = super::vello::Panel::default();
+    let shot =
+        ichos::vello::offscreen::render(super::vello::SIZE, 2.0, super::vello::theme(), |ui| {
+            panel.show(ui, &mut shell.app)
+        })
+        .ok_or("no GPU to draw the screenshot with")?;
+    shot.save_png(std::path::Path::new(path))?;
     Ok(())
-}
-
-impl Window {
-    /// The settings as they are right now.
-    fn current(&self, ctx: &egui::Context) -> Settings {
-        let (output, midi_input) = self.app.host.device_names();
-        // the window's size in screen points (egui's own points shrink and grow with the interface scale)
-        let size = ctx.viewport_rect().size() * ctx.zoom_factor();
-        let window = (size.x > 0.0).then(|| [size.x.round(), size.y.round()]).or(self.saved.window);
-        Settings {
-            output,
-            midi_input,
-            preset: Some(self.app.preset_name().to_string()).filter(|p| !p.is_empty()),
-            window,
-            midi_map: crate::presets::export_midi_map(&self.app.params, &self.app.shared),
-            ui_scale: self.scale.get(),
-        }
-    }
-
-    /// Save once changes have been stable for a second (or right away with `now`).
-    fn remember(&mut self, ctx: &egui::Context, now: bool) {
-        if !self.remember {
-            return;
-        }
-        let cur = self.current(ctx);
-        if cur == self.saved {
-            self.dirty_since = None;
-            return;
-        }
-        let t = ctx.input(|i| i.time);
-        let since = *self.dirty_since.get_or_insert(t);
-        if now || t - since > 1.0 {
-            match cur.save_to(&settings::path()) {
-                Ok(()) => self.saved = cur,
-                Err(e) => self.app.message = format!("Couldn't save settings: {e}"),
-            }
-            self.dirty_since = None;
-        }
-    }
-}
-
-impl Window {
-    /// Size the interface: fit the window, or keep a fixed scale and size
-    /// the window to it.
-    fn scale_ui(&mut self, ctx: &egui::Context) {
-        use egui::{Key, KeyboardShortcut, Modifiers};
-        // ⌘+ / ⌘− step through fixed sizes, ⌘0 goes back to fitting the window
-        let (bigger, smaller, fit) = ctx.input_mut(|i| {
-            (
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Equals)) || i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Plus)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Minus)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Num0)),
-            )
-        });
-        let zoom = ctx.zoom_factor();
-        if fit {
-            self.scale.set(None);
-        } else if bigger || smaller {
-            let cur = self.scale.get().unwrap_or(zoom);
-            let next = if bigger { STEPS.iter().copied().find(|s| *s > cur + 0.01).unwrap_or(STEPS[STEPS.len() - 1]) } else { STEPS.iter().rev().copied().find(|s| *s < cur - 0.01).unwrap_or(STEPS[0]) };
-            self.scale.set(Some(next));
-        }
-        let want = self.scale.get();
-        let native = ctx.viewport_rect().size() * zoom;
-        if self.applied != Some(want) {
-            // a new fixed size: resize the window to fit it exactly
-            if let Some(s) = want {
-                self.resize_to = Some(s);
-                self.app.message = format!("Interface size {:.0}%", s * 100.0);
-            } else if self.applied.is_some() {
-                self.app.message = "Interface fits the window".into();
-            }
-            self.applied = Some(want);
-        }
-        let z = want.unwrap_or_else(|| super::fit_scale(native));
-        if native.x > 0.0 && (z - zoom).abs() > 0.002 {
-            ctx.set_zoom_factor(z);
-        } else if let Some(s) = self.resize_to.take() {
-            // the scale is now `s`, so WIDTH × HEIGHT points are exactly the layout
-            if (s - zoom).abs() <= 0.002 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(super::WIDTH, super::HEIGHT)));
-            }
-        }
-    }
-}
-
-impl eframe::App for Window {
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if let Some(ctx) = self.ctx.clone() {
-            self.remember(&ctx, true);
-        }
-        // here too, in case the event loop never returns to `run`
-        if let Some(Err(e)) = self.session_state.as_ref().map(|s| s.save()) {
-            eprintln!("terranos: couldn't save the session: {e}");
-        }
-    }
-
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = root.ctx().clone();
-        self.scale_ui(&ctx);
-        self.app.show(root);
-        self.remember(&ctx, false);
-        self.ctx = Some(ctx);
-        if let Some(path) = &self.screenshot {
-            if self.app.frame == 45 {
-                let path = path.clone();
-                root.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::Screenshot(
-                        egui::ScreenshotCallback::new(move |img| {
-                            let [w, h] = img.resolution();
-                            let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
-                            for px in img.pixels() {
-                                out.extend_from_slice(&[px.r(), px.g(), px.b()]);
-                            }
-                            let _ = std::fs::write(&path, out);
-                            std::process::exit(0);
-                        }),
-                    ));
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn instance() -> (Session<Terranos>, Arc<Params>, Arc<crate::dsp::shared::Shared>) {
+    fn instance() -> (
+        Session<Terranos>,
+        Arc<Params>,
+        Arc<crate::dsp::shared::Shared>,
+    ) {
         let bank = Arc::new(crate::wavetables::factory_bank().unwrap());
         let params = Arc::new(Params::new(bank.tables.len()).unwrap());
         let synth = Terranos::new(params.clone(), bank);
@@ -455,7 +353,11 @@ mod tests {
         let (session, params, shared) = instance();
         let cutoff = params.by_id("f1.cutoff").unwrap();
         cutoff.set(1234.0).unwrap();
-        let cutoff_index = params.all.iter().position(|p| p.info().id == "f1.cutoff").unwrap();
+        let cutoff_index = params
+            .all
+            .iter()
+            .position(|p| p.info().id == "f1.cutoff")
+            .unwrap();
         shared.set_cc(21, cutoff_index, true);
         let state = session.saved_state(&path);
         assert!(state.save().unwrap());
@@ -473,7 +375,8 @@ mod tests {
     #[test]
     fn a_first_launch_has_nothing_to_restore() {
         let (session, _, _) = instance();
-        let state = session.saved_state(std::env::temp_dir().join("terranos-no-such-dir/session.ichosstate"));
+        let state = session
+            .saved_state(std::env::temp_dir().join("terranos-no-such-dir/session.ichosstate"));
         assert!(!state.restore().unwrap());
     }
 }

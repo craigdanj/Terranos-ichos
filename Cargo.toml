@@ -22,18 +22,18 @@ required-features = ["standalone"]
 
 [features]
 default = ["standalone", "plugin"]
-# The crug interface (shared by the app and the plugin).
-gui = ["dep:crug", "dep:egui", "dep:rfd"]
+# The interface (shared by the app and the plugin): drawn with Vello, with a
+# crug panel where Vello can't run.
+gui = ["dep:crug", "dep:egui", "dep:rfd", "ichos/vello", "ichos/egui"]
 # The desktop app: window, audio devices and MIDI input.
-standalone = ["gui", "dep:eframe", "ichos/standalone"]
+standalone = ["gui", "ichos/standalone"]
 # The CLAP, VST3 and LV2 plugin entry points.
-plugin = ["gui", "ichos/clap", "ichos/vst3", "ichos/lv2", "ichos/egui"]
+plugin = ["gui", "ichos/clap", "ichos/vst3", "ichos/lv2"]
 
 [dependencies]
 ichos = { path = "../Ichos/crates/ichos", default-features = false, features = ["io"] }
 crug = { path = "../crug", optional = true }
 egui = { version = "0.38", optional = true }
-eframe = { version = "0.38", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 rfd = { version = "0.18", optional = true, default-features = false, features = ["xdg-portal"] }
 rtrb = "0.4"
 serde = { version = "1", features = ["derive"] }

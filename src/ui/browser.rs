@@ -3,11 +3,13 @@
 
 use super::col;
 use crate::presets::{self, Favourites, Preset};
-use egui::{pos2, vec2, Color32, Response, Sense, Stroke, Ui};
+use egui::{Color32, Response, Sense, Stroke, Ui, pos2, vec2};
 
 /// Browser state kept between frames.
 #[derive(Default)]
 pub struct Browser {
+    /// How far the Vello list is scrolled, in pixels.
+    pub scroll: f32,
     pub open: bool,
     pub query: String,
     pub fav_only: bool,
@@ -35,7 +37,13 @@ fn star_points(c: egui::Pos2, r: f32) -> Vec<egui::Pos2> {
 pub fn star(ui: &mut Ui, on: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
     let c = rect.center();
-    let colour = if on { col::ARP } else if r.hovered() { Color32::from_gray(190) } else { Color32::from_gray(110) };
+    let colour = if on {
+        col::ARP
+    } else if r.hovered() {
+        Color32::from_gray(190)
+    } else {
+        Color32::from_gray(110)
+    };
     let pts = star_points(c, 7.0);
     if on {
         // fill as a fan of triangles (the star isn't convex)
@@ -49,8 +57,13 @@ pub fn star(ui: &mut Ui, on: bool) -> Response {
         }
         ui.painter().add(mesh);
     }
-    ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.2, colour)));
-    r.on_hover_text(if on { "Remove from favourites" } else { "Add to favourites" })
+    ui.painter()
+        .add(egui::Shape::closed_line(pts, Stroke::new(1.2, colour)));
+    r.on_hover_text(if on {
+        "Remove from favourites"
+    } else {
+        "Add to favourites"
+    })
 }
 
 /// A die: click for a new random sound, Shift-click to vary this one.
@@ -59,12 +72,22 @@ pub fn dice(ui: &mut Ui) -> Response {
     let theme = crug::theme(ui.ctx());
     let box_ = rect.shrink(4.0);
     let p = ui.painter();
-    let fg = if r.hovered() { col::E1 } else { theme.palette.text };
+    let fg = if r.hovered() {
+        col::E1
+    } else {
+        theme.palette.text
+    };
     p.rect_filled(box_, 5.0, theme.palette.well);
     p.rect_stroke(box_, 5.0, Stroke::new(1.3, fg), egui::StrokeKind::Inside);
     let c = box_.center();
     let o = box_.width() * 0.26;
-    for (dx, dy) in [(-1.0, -1.0), (1.0, 1.0), (0.0, 0.0), (1.0, -1.0), (-1.0, 1.0)] {
+    for (dx, dy) in [
+        (-1.0, -1.0),
+        (1.0, 1.0),
+        (0.0, 0.0),
+        (1.0, -1.0),
+        (-1.0, 1.0),
+    ] {
         p.circle_filled(pos2(c.x + dx * o, c.y + dy * o), 1.8, fg);
     }
     r.on_hover_text("Random sound (Shift-click: vary the current sound a little). Undo goes back")
@@ -72,7 +95,13 @@ pub fn dice(ui: &mut Ui) -> Response {
 
 impl Browser {
     /// The browser window. `current` is the loaded preset's index.
-    pub fn show(&mut self, ctx: &egui::Context, list: &[Preset], current: usize, favs: &mut Favourites) -> Pick {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        list: &[Preset],
+        current: usize,
+        favs: &mut Favourites,
+    ) -> Pick {
         let mut pick = Pick::None;
         let mut open = self.open;
         let mut fav_changed = false;
@@ -84,15 +113,25 @@ impl Browser {
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search name, category or tag…").desired_width(300.0));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .hint_text("Search name, category or tag…")
+                            .desired_width(300.0),
+                    );
                     if std::mem::take(&mut self.focus) {
                         r.request_focus();
                     }
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if !self.query.is_empty() && ui.small_button("clear").on_hover_text("Clear the search").clicked() {
+                    if !self.query.is_empty()
+                        && ui
+                            .small_button("clear")
+                            .on_hover_text("Clear the search")
+                            .clicked()
+                    {
                         self.query.clear();
                     }
-                    ui.toggle_value(&mut self.fav_only, "Favourites only").on_hover_text("Show only your favourites");
+                    ui.toggle_value(&mut self.fav_only, "Favourites only")
+                        .on_hover_text("Show only your favourites");
                     if enter {
                         if let Some(i) = self.visible(list, favs).first() {
                             pick = Pick::Load(*i);
@@ -101,33 +140,48 @@ impl Browser {
                 });
                 ui.separator();
                 let vis = self.visible(list, favs);
-                ui.label(egui::RichText::new(format!("{} of {} presets", vis.len(), list.len())).small().weak());
-                egui::ScrollArea::vertical().max_height(ui.available_height()).auto_shrink([false, true]).show(ui, |ui| {
-                    let mut last_cat = "";
-                    for &i in &vis {
-                        let p = &list[i];
-                        if p.category != last_cat {
-                            last_cat = &p.category;
-                            ui.add_space(4.0);
-                            ui.label(egui::RichText::new(p.category.to_uppercase()).color(col::E1).small());
+                ui.label(
+                    egui::RichText::new(format!("{} of {} presets", vis.len(), list.len()))
+                        .small()
+                        .weak(),
+                );
+                egui::ScrollArea::vertical()
+                    .max_height(ui.available_height())
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let mut last_cat = "";
+                        for &i in &vis {
+                            let p = &list[i];
+                            if p.category != last_cat {
+                                last_cat = &p.category;
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(p.category.to_uppercase())
+                                        .color(col::E1)
+                                        .small(),
+                                );
+                            }
+                            ui.horizontal(|ui| {
+                                if star(ui, favs.contains(p)).clicked() {
+                                    favs.toggle(p);
+                                    fav_changed = true;
+                                }
+                                if ui.selectable_label(i == current, &p.name).clicked() {
+                                    pick = Pick::Load(i);
+                                }
+                                if !p.tags.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new(p.tags.join(" · ")).small().weak(),
+                                    );
+                                }
+                            });
                         }
-                        ui.horizontal(|ui| {
-                            if star(ui, favs.contains(p)).clicked() {
-                                favs.toggle(p);
-                                fav_changed = true;
-                            }
-                            if ui.selectable_label(i == current, &p.name).clicked() {
-                                pick = Pick::Load(i);
-                            }
-                            if !p.tags.is_empty() {
-                                ui.label(egui::RichText::new(p.tags.join(" · ")).small().weak());
-                            }
-                        });
-                    }
-                    if vis.is_empty() {
-                        ui.label(egui::RichText::new("Nothing matches. Clear the search.").weak());
-                    }
-                });
+                        if vis.is_empty() {
+                            ui.label(
+                                egui::RichText::new("Nothing matches. Clear the search.").weak(),
+                            );
+                        }
+                    });
             });
         self.open = open;
         if fav_changed {
@@ -147,7 +201,11 @@ impl Browser {
         }
         cats.iter()
             .flat_map(|c| {
-                list.iter().enumerate().filter(move |(_, p)| p.category == *c).map(|(i, _)| i).collect::<Vec<_>>()
+                list.iter()
+                    .enumerate()
+                    .filter(move |(_, p)| p.category == *c)
+                    .map(|(i, _)| i)
+                    .collect::<Vec<_>>()
             })
             .filter(|&i| {
                 let p = &list[i];

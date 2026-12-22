@@ -1,8 +1,11 @@
-//! Terranos's interface, built with crug on egui.
+//! Terranos's interface.
 //!
-//! The same [`App`] runs in the desktop window (`standalone`) and inside a
-//! plugin host's editor window. What differs — where notes go, audio-device
-//! settings, the clock — is behind the [`Host`] trait.
+//! The panel is drawn on the GPU with Ichos's Vello widgets ([`vello`]); where
+//! Vello can't run (no usable GPU, or `ICHOS_GUI=egui`) the crug panel in this
+//! module opens instead. Both draw the same [`App`], which runs in the desktop
+//! window (`standalone`) and inside a plugin host's editor window. What
+//! differs — where notes go, audio-device settings, the clock — is behind the
+//! [`Host`] trait.
 
 pub mod plugin_host;
 #[cfg(feature = "plugin")]
@@ -14,6 +17,7 @@ pub mod browser;
 pub mod wt_editor;
 pub mod history;
 mod pages;
+pub mod vello;
 #[cfg(feature = "standalone")]
 pub mod settings;
 #[cfg(feature = "standalone")]
@@ -48,8 +52,12 @@ pub trait Host {
     fn has_settings(&self) -> bool {
         false
     }
-    /// Draw the settings window's contents; returns a status message to show.
-    fn settings_ui(&mut self, _ui: &mut egui::Ui) -> Option<String> {
+    /// The audio outputs and MIDI inputs, for the settings window.
+    fn devices(&self) -> Option<Devices> {
+        None
+    }
+    /// Act on the settings window; returns a status message to show.
+    fn device_action(&mut self, _action: DeviceAction) -> Option<String> {
         None
     }
     /// Names of the audio output and MIDI input in use (desktop app), for saving.
@@ -60,6 +68,28 @@ pub trait Host {
     fn host_clock(&self) -> bool {
         false
     }
+}
+
+/// The audio and MIDI devices, as the settings window shows them.
+#[derive(Debug, Clone, Default)]
+pub struct Devices {
+    /// What's playing: device and sample rate, or why there's no audio.
+    pub status: String,
+    pub outputs: Vec<String>,
+    pub midi_inputs: Vec<String>,
+    /// The chosen output (`None`: the system default) and MIDI input.
+    pub output: Option<String>,
+    pub midi_input: Option<String>,
+}
+
+/// Something done in the settings window.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DeviceAction {
+    Output(Option<String>),
+    MidiInput(Option<String>),
+    RestartAudio,
+    RefreshDevices,
+    Panic,
 }
 
 /// Section colours.
@@ -76,6 +106,84 @@ pub mod col {
 }
 
 const PAGES: [&str; 4] = ["SYNTH", "MOD", "ARP", "FX"];
+
+/// What runs after each frame of either panel, with the editor's host and
+/// whether a mouse button is held: reporting edits to a plugin host, or
+/// saving the desktop app's settings.
+pub type AfterFrame = Box<dyn FnMut(&mut App, &dyn ichos::GuiHost, bool)>;
+
+/// The interface's state, shared by the Vello panel and the crug panel it
+/// falls back to (only one of them is open at a time).
+pub struct Shell {
+    pub app: App,
+    pub after_frame: Option<AfterFrame>,
+}
+
+/// A [`Shell`] the editors share.
+#[derive(Clone)]
+pub struct ShellCell(Arc<std::sync::Mutex<Shell>>);
+
+// SAFETY: the App holds state for the GUI thread (its host, egui-side
+// caches). It is created before the editor opens and then used only by the
+// editor's frames, on the thread that draws them, one at a time, through the
+// mutex; the desktop app touches it again only after the window has closed.
+unsafe impl Send for ShellCell {}
+
+impl ShellCell {
+    pub fn new(app: App, after_frame: Option<AfterFrame>) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Shell { app, after_frame })))
+    }
+
+    /// Runs `f` on the shell, unless a frame panicked while holding it.
+    pub fn with<R>(&self, f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
+        self.0.lock().ok().map(|mut shell| f(&mut shell))
+    }
+}
+
+impl Shell {
+    fn after_frame(&mut self, host: &dyn ichos::GuiHost, pointer_down: bool) {
+        if let Some(f) = self.after_frame.as_mut() {
+            f(&mut self.app, host, pointer_down);
+        }
+    }
+}
+
+/// The editor: the Vello panel, with the crug panel as its fallback. It
+/// opens at `open_size` (logical pixels) if given, else at 75%.
+pub fn editor(cell: ShellCell, open_size: Option<(u32, u32)>) -> Box<dyn ichos::Editor> {
+    vello::editor(cell.clone(), open_size, crug_editor(cell))
+}
+
+/// The crug panel in an Ichos egui editor, scaled to fit its window.
+fn crug_editor(cell: ShellCell) -> Box<dyn ichos::Editor> {
+    use ichos::gui::{EguiEditor, gui_host};
+    const OPEN_SCALE: f32 = 0.75;
+    let size = ((WIDTH * OPEN_SCALE) as u32, (HEIGHT * OPEN_SCALE) as u32);
+    // Below the smallest interface scale the design no longer fits.
+    let min_size = ((WIDTH * MIN_SCALE) as u32, (HEIGHT * MIN_SCALE) as u32);
+    EguiEditor::new(size, cell, |ui, cell| {
+        let ctx = ui.ctx().clone();
+        let themed = egui::Id::unique("terranos-theme");
+        if ctx.data(|d| d.get_temp::<bool>(themed)).is_none() {
+            install_theme(&ctx);
+            ctx.data_mut(|d| d.insert_temp(themed, true));
+        }
+        // fit the design size into the window
+        let native = ctx.viewport_rect().size() * ctx.zoom_factor();
+        let z = fit_scale(native);
+        if native.x > 0.0 && (z - ctx.zoom_factor()).abs() > 0.002 {
+            ctx.set_zoom_factor(z);
+        }
+        cell.with(|shell| {
+            shell.app.show(ui);
+            let host = gui_host(&ctx);
+            let down = ctx.input(|i| i.pointer.any_down());
+            shell.after_frame(&*host, down);
+        });
+    })
+    .with_resizing(min_size)
+    .boxed()
+}
 
 /// Design size of the interface in points.
 pub const WIDTH: f32 = 1448.0;
@@ -116,31 +224,31 @@ pub struct App {
     pub mod_tab: usize,
     pub mseg_tab: usize,
     pub wt_editor: Option<wt_editor::WtEditor>,
-    presets: Vec<Preset>,
-    preset: usize,
-    show_settings: bool,
-    show_save: bool,
-    browser: browser::Browser,
-    favourites: presets::Favourites,
-    save_name: String,
-    save_tags: String,
+    pub(crate) presets: Vec<Preset>,
+    pub(crate) preset: usize,
+    pub(crate) show_settings: bool,
+    pub(crate) show_save: bool,
+    pub(crate) browser: browser::Browser,
+    pub(crate) favourites: presets::Favourites,
+    pub(crate) save_name: String,
+    pub(crate) save_tags: String,
     /// Shown instead of the preset name after the dice made a new sound.
-    random_label: Option<String>,
+    pub(crate) random_label: Option<String>,
     pub message: String,
-    keys_down: [bool; KEYMAP.len()],
-    octave: i32,
+    pub(crate) keys_down: [bool; KEYMAP.len()],
+    pub(crate) octave: i32,
     pub pitch_wheel: f32,
     /// Engine module rectangles, for dropping wavetable files on an engine.
     pub engine_rects: [egui::Rect; 2],
     pub frame: u64,
     pub demo: bool,
-    started: Instant,
+    pub(crate) started: Instant,
     pub time: f32,
     /// Recent TAP presses (seconds since start).
-    taps: Vec<f32>,
+    pub(crate) taps: Vec<f32>,
     pub history: History,
     /// Parameter that was waiting for MIDI learn last frame.
-    learning: Option<usize>,
+    pub(crate) learning: Option<usize>,
 }
 
 /// Paint the TERRANOS wordmark with its left edge at `left`, centred on
@@ -288,7 +396,7 @@ impl App {
     }
 
     /// ⌘Z / Ctrl+Z undo, ⇧⌘Z / Ctrl+Y redo, Esc cancels MIDI learn.
-    fn shortcuts(&mut self, ctx: &egui::Context) {
+    pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
             return; // text fields have their own undo
         }
@@ -315,7 +423,7 @@ impl App {
     }
 
     /// Report when a MIDI learn completes.
-    fn learn_status(&mut self) {
+    pub(crate) fn learn_status(&mut self) {
         let now = self.shared.learning();
         if let Some(i) = self.learning {
             if now.is_none() {
@@ -358,7 +466,7 @@ impl App {
             .map_or("", |p| p.name.as_str())
     }
 
-    fn load_preset(&mut self, i: usize) {
+    pub(crate) fn load_preset(&mut self, i: usize) {
         if let Some(p) = self.presets.get(i) {
             self.host.panic();
             presets::apply_with_bank(&self.params, &self.bank, p);
@@ -368,7 +476,7 @@ impl App {
         }
     }
 
-    fn computer_keys(&mut self, ctx: &egui::Context) {
+    pub(crate) fn computer_keys(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -396,7 +504,7 @@ impl App {
         }
     }
 
-    fn all_keys_up(&mut self) {
+    pub(crate) fn all_keys_up(&mut self) {
         for i in 0..KEYMAP.len() {
             if self.keys_down[i] {
                 let note = ((self.octave + 1) * 12 + KEYMAP[i].1).clamp(0, 127) as u8;
@@ -642,6 +750,116 @@ impl App {
         }
     }
 
+    /// Everything that happens each frame whichever panel is showing:
+    /// the clock, the demo chord, meters and scopes, MIDI learn news.
+    pub(crate) fn begin_frame(&mut self, dt: f32) {
+        self.frame += 1;
+        self.time = self.started.elapsed().as_secs_f32();
+        if self.demo {
+            self.demo_notes();
+        }
+        self.shared.collect_garbage();
+        let sr = self.host.sample_rate();
+        self.analysis.update(self.host.tap(), &self.shared, sr, dt);
+        self.learn_status();
+    }
+
+    /// The preset bar's text: the preset and its category, or what the
+    /// dice made.
+    pub(crate) fn preset_label(&self) -> String {
+        match &self.random_label {
+            Some(l) => l.clone(),
+            None => self
+                .presets
+                .get(self.preset)
+                .map(|p| format!("{}   ·   {}", p.name, p.category))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Load the next (`+1`) or previous (`-1`) preset.
+    pub(crate) fn step_preset(&mut self, delta: i32) {
+        let n = self.presets.len().max(1) as i32;
+        self.load_preset((self.preset as i32 + delta).rem_euclid(n) as usize);
+    }
+
+    /// Open the save window with the current preset's name and tags.
+    pub(crate) fn open_save(&mut self) {
+        let cur = self.presets.get(self.preset).filter(|_| self.random_label.is_none());
+        self.save_name = cur.map(|p| p.name.clone()).unwrap_or_default();
+        self.save_tags = cur.map(|p| p.tags.join(", ")).unwrap_or_default();
+        self.show_save = true;
+    }
+
+    /// Save the sound as a user preset named `save_name`.
+    pub(crate) fn save_preset(&mut self) {
+        if self.save_name.trim().is_empty() {
+            return;
+        }
+        let mut p = presets::capture(&self.params, &self.bank, self.save_name.trim());
+        p.tags = presets::parse_tags(&self.save_tags);
+        match presets::save(&presets::user_dir(), &p) {
+            Ok(path) => {
+                self.message = format!("Saved {}", path.display());
+                self.presets.retain(|x| !(x.category == "User" && x.name == p.name));
+                self.presets.push(p);
+                self.preset = self.presets.len() - 1;
+                self.random_label = None;
+            }
+            Err(e) => self.message = format!("Save failed: {e}"),
+        }
+        self.show_save = false;
+    }
+
+    /// Whether the loaded preset is a favourite (never for a dice sound).
+    pub(crate) fn is_favourite(&self) -> bool {
+        self.random_label.is_none() && self.presets.get(self.preset).is_some_and(|p| self.favourites.contains(p))
+    }
+
+    pub(crate) fn toggle_favourite(&mut self) {
+        if self.random_label.is_some() {
+            return;
+        }
+        if let Some(p) = self.presets.get(self.preset) {
+            self.favourites.toggle(p);
+            let _ = self.favourites.save_to(&presets::Favourites::path());
+        }
+    }
+
+    /// The dice: a new random sound, or with `vary` a small variation of
+    /// this one.
+    pub(crate) fn dice(&mut self, vary: bool) {
+        let seed = (self.started.elapsed().as_nanos() as u32) ^ (self.frame as u32).wrapping_mul(2_654_435_761);
+        if vary {
+            presets::vary(&self.params, seed, 0.5);
+            self.message = "Varied the sound (undo to go back)".into();
+            if self.random_label.is_none() {
+                self.random_label = self.presets.get(self.preset).map(|p| format!("{} (varied)", p.name));
+            }
+        } else {
+            self.host.panic();
+            presets::randomise(&self.params, &self.bank, seed);
+            self.random_label = Some(format!("Random {:04}", seed % 10_000));
+            self.message = "New random sound: save it to keep it, or undo to go back".into();
+        }
+    }
+
+    /// Files dropped on `engine`: samples on a SAMPLE engine, else wavetables.
+    pub(crate) fn import_files(&mut self, files: &[PathBuf], engine: usize) {
+        if idx(&self.params.eng[engine].kind) == crate::params::ENG_SAMPLE {
+            self.import_samples(files, engine);
+        } else {
+            self.import_wavetables(files, engine);
+        }
+    }
+
+    /// Act on the settings window.
+    pub(crate) fn device_action(&mut self, action: DeviceAction) {
+        if let Some(m) = self.host.device_action(action) {
+            self.message = m;
+        }
+    }
+
     fn dropped_files(&mut self, ctx: &egui::Context) {
         let (files, pos) = ctx.input(|i| {
             (
@@ -663,11 +881,7 @@ impl App {
                 0
             }
         });
-        if idx(&self.params.eng[engine].kind) == crate::params::ENG_SAMPLE {
-            self.import_samples(&files, engine);
-        } else {
-            self.import_wavetables(&files, engine);
-        }
+        self.import_files(&files, engine);
     }
 
     // -----------------------------------------------------------------------
@@ -693,23 +907,11 @@ impl App {
                 self.page = page;
             }
             ui.add_space(18.0);
-            let name = match &self.random_label {
-                Some(l) => l.clone(),
-                None => self.presets.get(self.preset).map(|p| format!("{}   ·   {}", p.name, p.category)).unwrap_or_default(),
-            };
+            let name = self.preset_label();
             match PresetBar::new(&name).width(224.0).show(ui) {
-                Some(PresetAction::Next) => {
-                    self.load_preset((self.preset + 1) % self.presets.len())
-                }
-                Some(PresetAction::Previous) => {
-                    self.load_preset((self.preset + self.presets.len() - 1) % self.presets.len())
-                }
-                Some(PresetAction::Save) => {
-                    let cur = self.presets.get(self.preset);
-                    self.save_name = if self.random_label.is_some() { String::new() } else { cur.map(|p| p.name.clone()).unwrap_or_default() };
-                    self.save_tags = if self.random_label.is_some() { String::new() } else { cur.map(|p| p.tags.join(", ")).unwrap_or_default() };
-                    self.show_save = true;
-                }
+                Some(PresetAction::Next) => self.step_preset(1),
+                Some(PresetAction::Previous) => self.step_preset(-1),
+                Some(PresetAction::Save) => self.open_save(),
                 Some(PresetAction::Load) | Some(PresetAction::Browse) => {
                     self.browser.open = !self.browser.open;
                     self.browser.focus = self.browser.open;
@@ -723,27 +925,13 @@ impl App {
             if controls::history_button(ui, true, self.history.can_redo(), "Redo (⇧⌘Z / Ctrl+Y)").clicked() {
                 self.redo();
             }
-            let fav = self.random_label.is_none() && self.presets.get(self.preset).is_some_and(|p| self.favourites.contains(p));
+            let fav = self.is_favourite();
             if self.random_label.is_none() && browser::star(ui, fav).clicked() {
-                if let Some(p) = self.presets.get(self.preset) {
-                    self.favourites.toggle(p);
-                    let _ = self.favourites.save_to(&presets::Favourites::path());
-                }
+                self.toggle_favourite();
             }
             if browser::dice(ui).clicked() {
-                let seed = (self.started.elapsed().as_nanos() as u32) ^ (self.frame as u32).wrapping_mul(2_654_435_761);
-                if ui.input(|i| i.modifiers.shift) {
-                    presets::vary(&self.params, seed, 0.5);
-                    self.message = "Varied the sound (undo to go back)".into();
-                    if self.random_label.is_none() {
-                        self.random_label = self.presets.get(self.preset).map(|p| format!("{} (varied)", p.name));
-                    }
-                } else {
-                    self.host.panic();
-                    presets::randomise(&self.params, &self.bank, seed);
-                    self.random_label = Some(format!("Random {:04}", seed % 10_000));
-                    self.message = "New random sound: save it to keep it, or undo to go back".into();
-                }
+                let vary = ui.input(|i| i.modifiers.shift);
+                self.dice(vary);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -810,6 +998,56 @@ impl App {
         });
     }
 
+    /// The Audio & MIDI window's contents (crug panel).
+    fn devices_ui(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        let d = self.host.devices()?;
+        let mut action = None;
+        ui.label(egui::RichText::new(&d.status).weak());
+        ui.add_space(6.0);
+        egui::ComboBox::from_label("Output")
+            .selected_text(d.output.clone().unwrap_or_else(|| "System default".into()))
+            .width(260.0)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(d.output.is_none(), "System default").clicked() {
+                    action = Some(DeviceAction::Output(None));
+                }
+                for o in &d.outputs {
+                    if ui.selectable_label(d.output.as_ref() == Some(o), o).clicked() {
+                        action = Some(DeviceAction::Output(Some(o.clone())));
+                    }
+                }
+            });
+        egui::ComboBox::from_label("MIDI input")
+            .selected_text(d.midi_input.clone().unwrap_or_else(|| "None".into()))
+            .width(260.0)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(d.midi_input.is_none(), "None").clicked() {
+                    action = Some(DeviceAction::MidiInput(None));
+                }
+                for m in &d.midi_inputs {
+                    if ui.selectable_label(d.midi_input.as_ref() == Some(m), m).clicked() {
+                        action = Some(DeviceAction::MidiInput(Some(m.clone())));
+                    }
+                }
+            });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Restart audio").clicked() {
+                action = Some(DeviceAction::RestartAudio);
+            }
+            if ui.button("Refresh devices").clicked() {
+                action = Some(DeviceAction::RefreshDevices);
+            }
+            if ui.button("Panic (all notes off)").clicked() {
+                action = Some(DeviceAction::Panic);
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("The interface scales with the window: drag its corner.").weak());
+        ui.label(egui::RichText::new("Computer keys: A W S E D F T G Y H U J K O L P ;   ·   Z / X = octave").weak());
+        action.and_then(|a| self.host.device_action(a))
+    }
+
     fn windows(&mut self, ctx: &egui::Context) {
         if self.show_settings {
             let mut open = true;
@@ -819,7 +1057,7 @@ impl App {
                 .resizable(false)
                 .collapsible(false)
                 .show(ctx, |ui| {
-                    msg = self.host.settings_ui(ui);
+                    msg = self.devices_ui(ui);
                 });
             if let Some(m) = msg {
                 self.message = m;
@@ -848,19 +1086,7 @@ impl App {
                     );
                 });
             if save && !self.save_name.trim().is_empty() {
-                let mut p = presets::capture(&self.params, &self.bank, self.save_name.trim());
-                p.tags = presets::parse_tags(&self.save_tags);
-                match presets::save(&presets::user_dir(), &p) {
-                    Ok(path) => {
-                        self.message = format!("Saved {}", path.display());
-                        self.presets
-                            .retain(|x| !(x.category == "User" && x.name == p.name));
-                        self.presets.push(p);
-                        self.preset = self.presets.len() - 1;
-                        self.random_label = None;
-                    }
-                    Err(e) => self.message = format!("Save failed: {e}"),
-                }
+                self.save_preset();
                 open = false;
             }
             self.show_save &= open;
@@ -872,7 +1098,7 @@ impl App {
         }
     }
 
-    fn demo_notes(&mut self) {
+    pub(crate) fn demo_notes(&mut self) {
         // used by --demo / screenshots: hold a chord so modulation and scopes are live
         if self.frame == 2 {
             for n in [57u8, 60, 64, 69] {
@@ -884,19 +1110,11 @@ impl App {
     /// Draw one frame of the whole interface into `root`.
     pub fn show(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
-        self.frame += 1;
-        self.time = self.started.elapsed().as_secs_f32();
         let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.1);
-        if self.demo {
-            self.demo_notes();
-        }
-        self.shared.collect_garbage();
-        let sr = self.host.sample_rate();
-        self.analysis.update(self.host.tap(), &self.shared, sr, dt);
+        self.begin_frame(dt);
         self.shortcuts(&ctx);
         self.computer_keys(&ctx);
         self.dropped_files(&ctx);
-        self.learn_status();
         let theme = crug::theme(&ctx);
         egui::CentralPanel::default()
             .frame(

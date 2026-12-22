@@ -191,7 +191,7 @@ it, or click the switch and use the arrow keys.
 | **BPM** box | Tempo for synced LFOs, the delay and the arpeggiator. In a plugin it shows the host's tempo, labelled **HOST** |
 | **Volume knob** | Master output volume |
 | **Meters** | Left and right output levels with peak hold |
-| **⚙ Gear** | Audio and MIDI settings (in the plugin: interface size and panic) |
+| **⚙ Gear** | Audio and MIDI settings (in the plugin: panic) |
 
 Status messages, such as "Loaded Prism Pad" or "Imported …", appear in small
 text at the bottom-left of the window.
@@ -1366,31 +1366,14 @@ In the desktop app, click **⚙** in the top-right corner.
 | **Restart audio** | Reopen the current output (for example after waking from sleep) |
 | **Refresh devices** | Re-scan for newly connected audio or MIDI devices |
 | **Panic (all notes off)** | Silence stuck notes |
-| **Interface size** | **Fit window** (the default), **75%**, **100%**, **125%**, **150%** or **200%** (see below) |
 
-### Window size and interface size
+### Window size
 
-The desktop window can be resized freely, down to half its standard size
-(720 × 480).
-
-* **Fit window** (default): drag the window's edges and the whole interface
-  scales to fit, so nothing is ever cut off or hidden behind a scroll bar.
-  If the window's shape differs from the interface's (3 : 2), the interface
-  is centred with a border on two sides.
-* **A percentage**: the interface stays at that size and the window is sized
-  to match it exactly (100% is 1448 × 1030 points). Useful on large or
-  high-resolution screens, or to keep Terranos small beside your DAW.
-
-Keyboard shortcuts (⌘ on macOS, Ctrl on Windows and Linux):
-
-| Keys | Does |
-|---|---|
-| **⌘ +** (or **⌘ =**) | One size larger: 50, 62.5, 75, 87.5, 100, 125, 150, 175, 200% |
-| **⌘ −** | One size smaller |
-| **⌘ 0** | Back to **Fit window** |
-
-The plugin has its own **Interface size** setting (section 14), because its
-window size is agreed with the host.
+The window is resizable: drag its corner and the whole interface scales with
+it, staying sharp at any size (it is drawn as vector graphics on the GPU), down
+to half its standard size (724 × 470). It opens at 75% the first time and at
+the size you left it after that. If the window's shape differs from the
+interface's, the interface is centred with a border on two sides.
 
 ### Remembered between launches
 
@@ -1401,7 +1384,7 @@ The desktop app remembers:
 | **Audio output** and **MIDI input** | By name, so they're found again even if their numbers change. If one isn't connected, Terranos uses the system default (or no MIDI) and keeps your choice for next time it's plugged in |
 | **Favourites** | In `~/.terranos/favourites.json`, shared with the plugin |
 | **The sound** | Exactly as you left it, edits you didn't save to a preset included, under the name of the preset you last loaded or saved. A preset named on the command line (`--preset`) starts from that preset instead |
-| **Window size** and **interface size** | A fixed interface size reopens at that size; with Fit window the window reopens at the size you left it |
+| **Window size** | The window reopens at the size you left it |
 | **MIDI-learn links** | |
 
 Settings are saved to **`~/.terranos/settings.json`** a moment after you change
@@ -1463,7 +1446,8 @@ instrument track.
 
 * **Tempo** comes from the host. The top bar shows it, labelled **HOST**,
   and the arpeggiator lines up with the host's beats while it plays.
-* **⚙** opens plugin settings: **Interface size** (70–130 %) and **Panic**.
+* **⚙** opens plugin settings: **Panic**. Resize the plugin window from its
+  corner; the interface scales with it.
   There are no audio-device settings; the host handles audio and MIDI.
 * **Notes** come from the host's MIDI or note track. The on-screen keyboard
   and computer keys also play.
@@ -1615,7 +1599,7 @@ read or change saved settings.
 | **Plugin doesn't appear in the host** | Rescan plugins. Check the bundle is in the folder in [section 14](#14-using-terranos-as-a-plugin) and that the host supports that format (Logic needs the AU, Ableton Live and Cubase the VST3). On macOS, if you copied a bundle from elsewhere, run `xattr -dr com.apple.quarantine` on it |
 | **Audio Unit missing in Logic** | Run `auval -v aumu Trns Trrn` in Terminal and look for *AU VALIDATION SUCCEEDED*. Then in Logic open **Settings → Plug-in Manager** and click **Reset & Rescan Selection** for Terranos |
 | **`build-formats.sh` fails at the cmake step** | Install CMake 3.21+ and a C++ compiler (`xcode-select --install` on macOS). The first run needs internet access to download the SDKs |
-| **Plugin window is blank or tiny** | Choose another size in ⚙ → **Interface size**. The interface needs OpenGL |
+| **Plugin window is blank or tiny** | Drag the window's corner to resize it. If the host's graphics can't run the GPU interface, the simpler crug interface opens instead (it needs OpenGL) |
 | **Computer keys don't play** | Click on an empty part of the window so no text box has focus. Check the octave with **Z/X**. In a plugin, your host may be using those keys |
 | **MIDI keyboard doesn't play** | Select it under **MIDI input** in ⚙; click **Refresh devices** if you plugged it in after launching |
 | **MIDI learn doesn't respond** | Check the MIDI input is selected (⚙) and that the keyboard plays notes. Move the control a little after choosing **MIDI learn…**; some controllers only send when moved. Controllers 120–127 can't be learned |
