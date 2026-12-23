@@ -25,6 +25,8 @@ pub struct WtEditor {
     pub(crate) pitch: f32,
     pub(crate) last: Option<(f32, f32)>,
     pub status: String,
+    /// Asks the app for the audio file dialog; it analyses the file chosen.
+    pub(crate) pick_audio: bool,
     pub(crate) undo: Vec<Draft>,
     pub(crate) preview: Vec<Vec<f32>>,
     pub(crate) preview_dirty: bool,
@@ -41,6 +43,7 @@ impl WtEditor {
             pitch: 0.0,
             last: None,
             status: String::new(),
+            pick_audio: false,
             undo: vec![],
             preview: vec![],
             preview_dirty: true,
@@ -398,9 +401,7 @@ impl WtEditor {
             .on_hover_text("Pitch of the recording; 0 = detect it");
         });
         if ui.add(PillButton::new("ANALYSE AUDIO FILE…").accent(accent)).on_hover_text("Pick a .wav of a pitched sound: each frame is one cycle rebuilt from its harmonics").clicked() {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Audio (WAV)", &["wav", "WAV"]).set_title("Wavetable from audio").pick_file() {
-                self.analyse_file(&path);
-            }
+            self.pick_audio = true;
         }
         ui.label(
             egui::RichText::new(if self.pitch > 0.0 {

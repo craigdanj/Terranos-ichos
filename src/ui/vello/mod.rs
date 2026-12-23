@@ -19,6 +19,7 @@ use themes::{ColourTheme, colours};
 use ichos::vello::paint::alpha;
 use ichos::vello::{
     Align2, Color32, IconButton, Icon, Led, PresetAction, PresetBar, Pos2, Rect, Stroke, Ui, Vec2, VelloEditor,
+    WindowIcon,
 };
 use std::time::Instant;
 
@@ -375,6 +376,11 @@ pub(crate) fn editor(
     // Drag the window's corner to scale the whole panel, down to half size.
     .with_scaling(MIN_SCALE)
     .with_open_size(open)
+    .with_icon(WindowIcon {
+        rgba: crate::icon::rgba(256),
+        width: 256,
+        height: 256,
+    })
     .with_fallback(fallback)
     .boxed()
 }
@@ -438,6 +444,34 @@ mod tests {
         let params = std::sync::Arc::new(crate::params::Params::new(bank.factory_count()).unwrap());
         let shared = std::sync::Arc::new(crate::dsp::shared::Shared::default());
         App::new(params, bank, shared, host, Some("Init"), true, Some(page))
+    }
+
+    /// A file chosen in the wavetable editor's dialog is analysed into its
+    /// draft by the next frame; a cancelled dialog changes nothing.
+    #[test]
+    fn a_picked_recording_reaches_the_wavetable_editor() {
+        use crate::ui::picker::{Picker, Purpose};
+        let mut app = app("synth");
+        app.open_wt_editor(0, None, false);
+        app.picker = Picker::answered(Purpose::Analyse, vec![]);
+        app.begin_frame(0.0);
+        assert_eq!(app.wt_editor.as_ref().unwrap().status, "");
+
+        let missing = std::path::PathBuf::from("no-such-recording.wav");
+        app.picker = Picker::answered(Purpose::Analyse, vec![missing]);
+        app.begin_frame(0.0);
+        let status = &app.wt_editor.as_ref().unwrap().status;
+        assert!(status.starts_with("Couldn't analyse"), "{status}");
+
+        let tone: Vec<f32> = (0..48_000).map(|i| (i as f32 * 220.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5).collect();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        let path = dir.join(format!("picked-tone-{}.wav", std::process::id()));
+        crate::wav::write(&path, 48_000, 1, &tone).unwrap();
+        app.picker = Picker::answered(Purpose::Analyse, vec![path.clone()]);
+        app.begin_frame(0.0);
+        std::fs::remove_file(&path).unwrap();
+        let ed = app.wt_editor.as_ref().unwrap();
+        assert!(ed.status.starts_with("Analysed"), "{}", ed.status);
     }
 
     /// Draws the settings window, as the app and as a plugin shows it, in a

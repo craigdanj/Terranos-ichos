@@ -17,6 +17,7 @@ pub mod browser;
 pub mod wt_editor;
 pub mod history;
 mod pages;
+mod picker;
 pub mod vello;
 #[cfg(feature = "standalone")]
 pub mod settings;
@@ -30,6 +31,7 @@ use crate::presets::{self, Preset};
 use crate::wavetables::{self, Bank, Builder};
 use analysis::Analysis;
 use history::History;
+use picker::{Picker, Purpose};
 use crug::prelude::*;
 use egui::{Align, Key, Layout, Vec2};
 use std::path::PathBuf;
@@ -224,6 +226,8 @@ pub struct App {
     pub mod_tab: usize,
     pub mseg_tab: usize,
     pub wt_editor: Option<wt_editor::WtEditor>,
+    /// The file dialog, answered in [`begin_frame`](Self::begin_frame).
+    picker: Picker,
     pub(crate) presets: Vec<Preset>,
     pub(crate) preset: usize,
     /// The colour theme the Vello panel is drawn in.
@@ -365,6 +369,7 @@ impl App {
             mod_tab: 0,
             mseg_tab: 0,
             wt_editor: None,
+            picker: Picker::default(),
             presets,
             preset: index,
             colour_theme: Default::default(),
@@ -633,11 +638,7 @@ impl App {
             None => crate::wtedit::Draft::new("My table"),
         };
         let mut ed = wt_editor::WtEditor::new(engine, draft);
-        if audio {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Audio (WAV)", &["wav", "WAV"]).set_title("Wavetable from audio").pick_file() {
-                ed.analyse_file(&path);
-            }
-        }
+        ed.pick_audio = audio;
         self.wt_editor = Some(ed);
     }
 
@@ -736,31 +737,46 @@ impl App {
         self.message = format!("Removed sample {}", t.name);
     }
 
+    /// Open a file dialog for samples to load into `engine`.
     pub fn pick_samples(&mut self, engine: usize) {
-        if let Some(files) = rfd::FileDialog::new().add_filter("Audio (WAV)", &["wav", "WAV"]).set_title("Load sample").pick_files() {
-            self.import_samples(&files, engine);
-        }
+        self.picker.open(Purpose::Samples(engine));
     }
 
-    /// Open a file dialog and import into `engine`.
+    /// Open a file dialog for wavetables to import into `engine`.
     pub fn pick_wavetables(&mut self, engine: usize) {
-        if let Some(files) = rfd::FileDialog::new()
-            .add_filter("Wavetable (WAV)", &["wav", "WAV"])
-            .set_title("Import wavetable")
-            .pick_files()
-        {
-            self.import_wavetables(&files, engine);
+        self.picker.open(Purpose::Wavetables(engine));
+    }
+
+    /// Open the file dialog the wavetable editor asked for, and use the files
+    /// chosen in one that has closed.
+    fn picked_files(&mut self) {
+        if self.wt_editor.as_mut().is_some_and(|ed| std::mem::take(&mut ed.pick_audio)) {
+            self.picker.open(Purpose::Analyse);
+        }
+        let Some((purpose, files)) = self.picker.poll() else { return };
+        if files.is_empty() {
+            return; // cancelled
+        }
+        match purpose {
+            Purpose::Samples(engine) => self.import_samples(&files, engine),
+            Purpose::Wavetables(engine) => self.import_wavetables(&files, engine),
+            Purpose::Analyse => {
+                if let Some(ed) = self.wt_editor.as_mut() {
+                    ed.analyse_file(&files[0]);
+                }
+            }
         }
     }
 
     /// Everything that happens each frame whichever panel is showing:
-    /// the clock, the demo chord, meters and scopes, MIDI learn news.
+    /// the clock, the demo chord, files picked, meters and scopes, MIDI learn news.
     pub(crate) fn begin_frame(&mut self, dt: f32) {
         self.frame += 1;
         self.time = self.started.elapsed().as_secs_f32();
         if self.demo {
             self.demo_notes();
         }
+        self.picked_files();
         self.shared.collect_garbage();
         let sr = self.host.sample_rate();
         self.analysis.update(self.host.tap(), &self.shared, sr, dt);

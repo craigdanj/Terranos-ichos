@@ -1038,13 +1038,8 @@ fn side_tools(ui: &mut Ui<'_>, ed: &mut WtEditor, area: Rect, accent: Color32) {
     ui.tooltip(hz, "Pitch of the recording; 0 = detect it");
     y += 36.0;
     let r = pill(ui, "ANALYSE AUDIO FILE…", accent, Pos2::new(area.left(), y));
-    if r.clicked
-        && let Some(path) = rfd::FileDialog::new()
-            .add_filter("Audio (WAV)", &["wav", "WAV"])
-            .set_title("Wavetable from audio")
-            .pick_file()
-    {
-        ed.analyse_file(&path);
+    if r.clicked {
+        ed.pick_audio = true;
     }
     ui.tooltip(r.rect, "Pick a .wav of a pitched sound — or drop one here: each frame is one cycle rebuilt from its harmonics");
     let dim = theme
