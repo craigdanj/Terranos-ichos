@@ -1,11 +1,11 @@
-//! Windows over the panel: Audio & MIDI settings, saving a preset, the
-//! preset browser and the wavetable editor.
+//! Windows over the panel: settings (audio, MIDI and the colour theme),
+//! saving a preset, the preset browser and the wavetable editor.
 
 use super::menu::{Kind, Open};
 use super::widgets::{hint, hit, star};
 use super::{Panel, SIZE};
 use crate::presets::{self, Favourites};
-use super::themes::colours;
+use super::themes::{ColourTheme, colours};
 use crate::ui::{App, DeviceAction, wt_editor::WtEditor};
 use crate::wavetables::{DISPLAY_LEN, FRAME_LEN};
 use crate::wtedit::{Basic, HARMONIC_VIEW, MAX_FRAMES};
@@ -16,10 +16,24 @@ use ichos::vello::{
     ToggleChip, Ui, Vec2, WavetableView, paint_surface,
 };
 
+/// The settings window in the desktop app, with audio and MIDI.
 const SETTINGS: Rect = Rect {
-    min: Pos2::new(494.0, 200.0),
-    max: Pos2::new(954.0, 500.0),
+    min: Pos2::new(494.0, 180.0),
+    max: Pos2::new(954.0, 540.0),
 };
+/// The settings window in a plugin, where the host has audio and MIDI.
+const PLUGIN_SETTINGS: Rect = Rect {
+    min: Pos2::new(494.0, 200.0),
+    max: Pos2::new(954.0, 476.0),
+};
+
+fn settings_rect(app: &App) -> Rect {
+    if app.host.devices().is_some() {
+        SETTINGS
+    } else {
+        PLUGIN_SETTINGS
+    }
+}
 const SAVE: Rect = Rect {
     min: Pos2::new(514.0, 150.0),
     max: Pos2::new(934.0, 350.0),
@@ -46,7 +60,7 @@ pub(crate) fn open_rects(app: &App) -> Vec<Rect> {
         v.push(SAVE);
     }
     if app.show_settings {
-        v.push(SETTINGS);
+        v.push(settings_rect(app));
     }
     v
 }
@@ -211,16 +225,11 @@ fn choice_box(ui: &mut Ui<'_>, id: &str, r: Rect, text: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Audio & MIDI
+// Settings: audio, MIDI and the colour theme
 // ---------------------------------------------------------------------------
 
 fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
-    let title = if app.host.has_settings() {
-        "Audio & MIDI"
-    } else {
-        "Settings"
-    };
-    let (body, close) = window(ui, SETTINGS, title);
+    let (body, close) = window(ui, settings_rect(app), "Settings");
     if close {
         app.show_settings = false;
     }
@@ -230,20 +239,22 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             Rect::from_min_size(body.min, Vec2::new(body.width(), 20.0)),
             "Audio and MIDI are set by the host.",
         );
-        if pill(
+        let r = pill(
             ui,
             "PANIC",
             colours().e1,
             Pos2::new(body.left(), body.top() + 34.0),
-        )
-        .clicked
-        {
+        );
+        if r.clicked {
             app.host.panic();
         }
+        ui.tooltip(r.rect, "All notes off");
+        let y = body.top() + 84.0;
+        let y = y + theme_picker(ui, app, body, y);
         hint(
             ui,
             Rect::from_min_size(
-                Pos2::new(body.left(), body.top() + 74.0),
+                Pos2::new(body.left(), y + 14.0),
                 Vec2::new(body.width(), 18.0),
             ),
             "The interface scales with the window: drag its corner.",
@@ -306,10 +317,12 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     if let Some(a) = action {
         app.device_action(a);
     }
+    let y = y + 50.0;
+    let y = y + theme_picker(ui, app, body, y);
     hint(
         ui,
         Rect::from_min_size(
-            Pos2::new(body.left(), y + 42.0),
+            Pos2::new(body.left(), y + 14.0),
             Vec2::new(body.width(), 18.0),
         ),
         "The interface scales with the window: drag its corner.",
@@ -317,11 +330,73 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     hint(
         ui,
         Rect::from_min_size(
-            Pos2::new(body.left(), y + 62.0),
+            Pos2::new(body.left(), y + 34.0),
             Vec2::new(body.width(), 18.0),
         ),
         "Computer keys: A W S E D F T G Y H U J K O L P ;   ·   Z / X = octave",
     );
+}
+
+/// The colour themes as swatches across `body`, under a THEME caption at
+/// `y`: each shows its body, a module and its part colours, with its name
+/// under it. Clicking one draws the panel in it. Returns the height used.
+fn theme_picker(ui: &mut Ui<'_>, app: &mut App, body: Rect, y: f32) -> f32 {
+    super::widgets::caption(ui, Pos2::new(body.left(), y + 7.0), "THEME");
+    let theme = ui.theme().clone();
+    let pal = &theme.palette;
+    let name = theme.typography.label().size(11.0);
+    let lit = colours().e1;
+    let n = ColourTheme::ALL.len() as f32;
+    let gap = 9.0;
+    let w = ((body.width() - gap * (n - 1.0)) / n).min(84.0);
+    let top = y + 22.0;
+    for (i, t) in ColourTheme::ALL.into_iter().enumerate() {
+        let tile = Rect::from_min_size(
+            Pos2::new(body.left() + i as f32 * (w + gap), top),
+            Vec2::new(w, 38.0),
+        );
+        let whole = Rect::from_min_max(tile.min, Pos2::new(tile.right(), tile.bottom() + 22.0));
+        let drag = hit(ui, ("colour theme", i), whole);
+        if drag.hovered {
+            ui.set_cursor(MouseCursor::Hand);
+        }
+        if drag.started {
+            app.colour_theme = t;
+        }
+        let on = app.colour_theme == t;
+        let (tp, parts) = (t.palette(), t.sections());
+        {
+            let mut p = ui.painter();
+            p.rect_filled(tile, 8.0, tp.background);
+            let module = tile.shrink(5.0);
+            p.rect_filled(module, 5.0, tp.module);
+            p.line_segment(
+                [module.left_top() + Vec2::new(5.0, 0.5), module.right_top() + Vec2::new(-5.0, 0.5)],
+                Stroke::new(1.0, alpha(tp.highlight, 0.8)),
+            );
+            let dots = [parts.e1, parts.filter, parts.modulation, parts.fx];
+            for (k, c) in dots.into_iter().enumerate() {
+                let x = module.left() + module.width() * (k as f32 + 0.5) / dots.len() as f32;
+                p.circle_filled(Pos2::new(x, module.center().y), 4.0, c);
+            }
+            let ring = if on {
+                Stroke::new(2.0, lit)
+            } else if drag.hovered {
+                Stroke::new(1.0, pal.text_dim)
+            } else {
+                Stroke::new(1.0, alpha(pal.shadow, 0.9))
+            };
+            p.rect_stroke(tile.expand(if on { 2.5 } else { 0.5 }), 9.0, ring);
+        }
+        let ink = if on || drag.hovered { pal.text } else { pal.text_dim };
+        ui.text(
+            Pos2::new(tile.center().x, tile.bottom() + 13.0),
+            Align2::CENTER_CENTER,
+            t.name(),
+            &name.clone().color(ink),
+        );
+    }
+    top + 60.0 - y
 }
 
 // ---------------------------------------------------------------------------

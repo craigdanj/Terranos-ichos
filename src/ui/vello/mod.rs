@@ -242,12 +242,12 @@ impl Panel {
 
         // from the right: settings, volume, meters, tempo, voices, CPU
         let mut r = HEADER.right();
-        // settings: audio and MIDI in the app, panic in both
+        // settings: audio and MIDI in the app; the colour theme and panic in both
         let at = Pos2::new(r - 15.0, cy);
         if IconButton::new(Icon::Gear).ghost().diameter(30.0).show_at(ui, at).clicked {
             app.show_settings = !app.show_settings;
         }
-        ui.tooltip(Rect::from_center_size(at, Vec2::splat(30.0)), if app.host.has_settings() { "Audio & MIDI settings" } else { "Settings: panic (all notes off)" });
+        ui.tooltip(Rect::from_center_size(at, Vec2::splat(30.0)), if app.host.has_settings() { "Settings: audio, MIDI and colour theme" } else { "Settings: colour theme and panic (all notes off)" });
         r -= 44.0;
         let tempo = Rect::from_min_size(Pos2::new(r - 100.0, cy - 14.0), Vec2::new(100.0, 28.0));
         widgets::tempo_box(ui, tempo, &app.params, &app.shared, app.host.host_clock());
@@ -402,11 +402,64 @@ mod tests {
         }
     }
 
+    /// The desktop app's host: one with audio and MIDI devices.
+    struct Desk;
+    impl Host for Desk {
+        fn note_on(&mut self, _: u8, _: u8) {}
+        fn note_off(&mut self, _: u8) {}
+        fn pitch_bend(&mut self, _: f32) {}
+        fn panic(&mut self) {}
+        fn tap(&mut self) -> Option<&mut TapConsumer> {
+            None
+        }
+        fn sample_rate(&self) -> f64 {
+            48_000.0
+        }
+        fn has_settings(&self) -> bool {
+            true
+        }
+        fn devices(&self) -> Option<crate::ui::Devices> {
+            Some(crate::ui::Devices {
+                status: "MacBook Pro Speakers · 48 kHz".into(),
+                outputs: vec!["MacBook Pro Speakers".into()],
+                midi_inputs: vec![],
+                output: None,
+                midi_input: None,
+            })
+        }
+    }
+
     fn app(page: &str) -> App {
+        app_on(Box::new(Silent), page)
+    }
+
+    fn app_on(host: Box<dyn Host>, page: &str) -> App {
         let bank = std::sync::Arc::new(crate::wavetables::factory_bank().unwrap());
         let params = std::sync::Arc::new(crate::params::Params::new(bank.factory_count()).unwrap());
         let shared = std::sync::Arc::new(crate::dsp::shared::Shared::default());
-        App::new(params, bank, shared, Box::new(Silent), Some("Init"), true, Some(page))
+        App::new(params, bank, shared, host, Some("Init"), true, Some(page))
+    }
+
+    /// Draws the settings window, as the app and as a plugin shows it, in a
+    /// dark and a light theme, to `target/terranos-settings-<host>-<theme>.png`.
+    #[test]
+    #[ignore = "renders on the GPU; run by hand to look at the settings window"]
+    fn settings_snapshot() {
+        for theme in [ColourTheme::Graphite, ColourTheme::Daylight] {
+            for (host, name) in [(Box::new(Desk) as Box<dyn Host>, "app"), (Box::new(Silent), "plugin")] {
+                let mut app = app_on(host, "synth");
+                app.colour_theme = theme;
+                app.show_settings = true;
+                let mut panel = Panel::default();
+                let shot = ichos::vello::offscreen::render(SIZE, 1.0, theme.theme(), |ui| panel.show(ui, &mut app));
+                if let Some(shot) = shot {
+                    let t = theme.name().to_lowercase();
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join(format!("target/terranos-settings-{name}-{t}.png"));
+                    shot.save_png(&path).unwrap();
+                }
+            }
+        }
     }
 
     /// Draws each page in each colour theme, to
