@@ -9,7 +9,7 @@ use super::Panel;
 use super::menu::{Kind, Open};
 use crate::dsp::shared::Shared;
 use crate::params::*;
-use crate::ui::col;
+use super::themes::colours;
 use crate::ui::controls::{drop_source, fmt_value};
 use ichos::vello::paint::{alpha, mix, shade};
 use ichos::vello::skin::SurfaceKind;
@@ -255,7 +255,7 @@ impl<'a> PKnob<'a> {
                 }
             }
             if lo != 0.0 || hi != 0.0 {
-                k = k.modulation(lo, hi).mod_color(col::MOD);
+                k = k.modulation(lo, hi).mod_color(colours().modulation);
                 if shared.is_live() {
                     let base = if self.log {
                         (v0 / min).ln() / (max / min).ln()
@@ -304,14 +304,14 @@ impl<'a> PKnob<'a> {
             let ring = rect.expand(2.0);
             let mut p = ui.painter();
             if over {
-                p.rect_filled(ring, 10.0, alpha(col::MOD, 0.18));
+                p.rect_filled(ring, 10.0, alpha(colours().modulation, 0.18));
             }
             p.rect_stroke(
                 ring,
                 10.0,
                 Stroke::new(
                     if over { 2.0 } else { 1.0 },
-                    alpha(col::MOD, if over { 0.95 } else { 0.45 }),
+                    alpha(colours().modulation, if over { 0.95 } else { 0.45 }),
                 ),
             );
             if over {
@@ -947,7 +947,7 @@ pub(crate) fn star(ui: &mut Ui<'_>, rect: Rect, on: bool) -> bool {
         ui.set_cursor(MouseCursor::Hand);
     }
     let colour = if on {
-        col::ARP
+        colours().arp
     } else if drag.hovered {
         Color32::from_gray(190)
     } else {
@@ -970,7 +970,7 @@ pub(crate) fn dice(ui: &mut Ui<'_>, rect: Rect) -> bool {
     }
     let theme = ui.theme().clone();
     let fg = if drag.hovered {
-        col::E1
+        colours().e1
     } else {
         theme.palette.text
     };
@@ -1001,9 +1001,9 @@ pub(crate) fn cpu_meter(ui: &mut Ui<'_>, rect: Rect, shared: &Shared) {
     let colour = if hot {
         Color32::from_rgb(235, 80, 70)
     } else if peak > 0.5 {
-        col::ARP
+        colours().arp
     } else {
-        col::AMP
+        colours().amp
     };
     let dim = theme.typography.scale().size(10.0).color(pal.text_dim);
     let value = theme

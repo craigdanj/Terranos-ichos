@@ -4,7 +4,8 @@
 use super::SIZE;
 use super::widgets::hit;
 use crate::params::*;
-use crate::ui::{App, col};
+use super::themes::colours;
+use crate::ui::App;
 use ichos::vello::paint::{alpha, mix};
 use ichos::vello::{Align2, Color32, MouseCursor, Pos2, Rect, Stroke, Ui, Vec2};
 
@@ -434,9 +435,9 @@ fn item(
     let hot = enabled && drag.hovered;
     if hot || selected {
         let fill = if selected {
-            alpha(col::MOD, 0.35)
+            alpha(colours().modulation, 0.35)
         } else {
-            alpha(col::FX, 0.28)
+            alpha(colours().fx, 0.28)
         };
         ui.painter()
             .rect_filled(r.shrink2(Vec2::new(0.0, 1.0)), 5.0, fill);
@@ -485,9 +486,9 @@ fn mod_slider(ui: &mut Ui<'_>, app: &App, r: Rect, s: usize, d: usize) {
         ui.set_cursor(MouseCursor::EwResize);
     }
     let accent = if (SRC_MACRO..SRC_MACRO + 4).contains(&s) {
-        col::MACRO
+        colours().macros
     } else {
-        col::MOD
+        colours().modulation
     };
     ui.text_in(
         Rect::from_min_max(

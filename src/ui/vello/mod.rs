@@ -1,5 +1,5 @@
 //! The panel drawn with Vello: GPU vector graphics in the Ichos skeuomorphic
-//! skin on the graphite palette. The crug panel in [`super`] opens instead
+//! skin, in the colour theme picked in the settings window ([`themes`]). The crug panel in [`super`] opens instead
 //! where Vello can't run.
 //!
 //! Every page, the wavetable and MSEG editors, the preset browser and the
@@ -11,12 +11,14 @@ mod menu;
 mod mseg;
 mod pages;
 mod skin;
+pub mod themes;
 mod widgets;
 
-use super::{App, ShellCell, col};
+use super::{App, ShellCell};
+use themes::{ColourTheme, colours};
 use ichos::vello::paint::alpha;
 use ichos::vello::{
-    Align2, Color32, IconButton, Icon, Led, PresetAction, PresetBar, Pos2, Rect, Stroke, Theme, Palette, Ui, Vec2, VelloEditor,
+    Align2, Color32, IconButton, Icon, Led, PresetAction, PresetBar, Pos2, Rect, Stroke, Ui, Vec2, VelloEditor,
 };
 use std::time::Instant;
 
@@ -49,13 +51,6 @@ const STATUS: Rect = Rect {
 
 const PAGES: [&str; 4] = ["SYNTH", "MOD", "ARP", "FX"];
 
-/// The theme the panel is drawn in.
-pub fn theme() -> Theme {
-    Theme::skeuomorphic()
-        .with_palette(Palette::graphite())
-        .with_skin(skin::TerranosSkin::default())
-}
-
 /// What the panel keeps between frames, besides the [`App`].
 pub struct Panel {
     last_frame: Option<Instant>,
@@ -71,6 +66,8 @@ pub struct Panel {
     pub(crate) engine_rects: [Rect; 2],
     /// Put the cursor in the save window's name field when it opens.
     pub(crate) save_focus: bool,
+    /// The colour theme the [`Ui`] was last given.
+    theme: Option<ColourTheme>,
 }
 
 impl Default for Panel {
@@ -83,6 +80,7 @@ impl Default for Panel {
             fx_drag: None,
             engine_rects: [Rect::NOTHING; 2],
             save_focus: false,
+            theme: None,
         }
     }
 }
@@ -101,6 +99,12 @@ impl Panel {
         self.last_frame = Some(now);
         self.time = app.time;
         app.begin_frame(dt);
+        // the colour theme: this frame's part colours, and the palette when it changes
+        themes::set_current(app.colour_theme);
+        if self.theme != Some(app.colour_theme) {
+            ui.set_theme(app.colour_theme.theme());
+            self.theme = Some(app.colour_theme);
+        }
 
         // The app keeps its keys: with no DAW behind it, a key nobody handled
         // makes the system play its alert. A plugin passes them on to the DAW.
@@ -168,9 +172,9 @@ impl Panel {
             return;
         };
         let accent = if (crate::params::SRC_MACRO..crate::params::SRC_MACRO + 4).contains(&s) {
-            col::MACRO
+            colours().macros
         } else {
-            col::MOD
+            colours().modulation
         };
         ui.painter().line_segment([from, at], Stroke::new(1.5, alpha(accent, 0.6)));
         let size = widgets::chip_size(ui, s);
@@ -259,7 +263,7 @@ impl Panel {
             &value,
         );
         Led::new(if voices > 0 { 1.0 } else { 0.0 })
-            .color(col::AMP)
+            .color(colours().amp)
             .radius(3.5)
             .show_at(ui, Pos2::new(t.left() - 9.0, cy + 8.0));
         ui.tooltip(Rect::from_center_size(Pos2::new(r - 30.0, cy), Vec2::new(64.0, 32.0)), "Voices playing, of 16");
@@ -269,8 +273,11 @@ impl Panel {
     }
 }
 
-/// The page each tab opens, and its colour.
-const TAB_COLOURS: [Color32; 4] = [col::E1, col::MOD, col::ARP, col::E2];
+/// The colour of the page each tab opens.
+fn tab_colours() -> [Color32; 4] {
+    let c = colours();
+    [c.e1, c.modulation, c.arp, c.e2]
+}
 
 /// The page tabs across `rect`: names in plain type, the open page's lit in
 /// its colour over a glowing underline. Returns a page clicked.
@@ -293,7 +300,7 @@ fn page_tabs(ui: &mut Ui<'_>, rect: Rect, open: usize) -> Option<usize> {
             picked = Some(i);
         }
         let on = i == open;
-        let colour = TAB_COLOURS[i];
+        let colour = tab_colours()[i];
         let ink = if on {
             colour
         } else if hovered {
@@ -332,8 +339,8 @@ fn wordmark(ui: &mut Ui<'_>, left: Pos2, text: Color32) -> f32 {
     }
     let r = 9.0;
     let c = Pos2::new(x + r + 3.0, left.y);
-    p.circle_stroke(c, r + 1.5, Stroke::new(4.0, alpha(col::FX, 0.12)));
-    p.circle_stroke(c, r, Stroke::new(2.6, col::FX));
+    p.circle_stroke(c, r + 1.5, Stroke::new(4.0, alpha(colours().fx, 0.12)));
+    p.circle_stroke(c, r, Stroke::new(2.6, colours().fx));
     let wave: Vec<Pos2> = (0..=24)
         .map(|i| {
             let t = i as f32 / 24.0;
@@ -356,6 +363,7 @@ pub(crate) fn editor(
         (SIZE.0 as f32 * OPEN_SCALE) as u32,
         (SIZE.1 as f32 * OPEN_SCALE) as u32,
     ));
+    let theme = cell.with(|shell| shell.app.colour_theme).unwrap_or_default();
     VelloEditor::new(SIZE, (cell, Panel::default()), |ui, (cell, panel)| {
         cell.with(|shell| {
             panel.show(ui, &mut shell.app);
@@ -363,7 +371,7 @@ pub(crate) fn editor(
             shell.after_frame(ui.host(), down);
         });
     })
-    .with_theme(theme())
+    .with_theme(theme.theme())
     // Drag the window's corner to scale the whole panel, down to half size.
     .with_scaling(MIN_SCALE)
     .with_open_size(open)
@@ -408,7 +416,7 @@ mod tests {
         for page in ["synth", "mod", "arp", "fx"] {
             let mut app = app(page);
             let mut panel = Panel::default();
-            let shot = ichos::vello::offscreen::render(SIZE, 2.0, theme(), |ui| panel.show(ui, &mut app));
+            let shot = ichos::vello::offscreen::render(SIZE, 2.0, app.colour_theme.theme(), |ui| panel.show(ui, &mut app));
             if let Some(shot) = shot {
                 let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/terranos-{page}.png"));
                 shot.save_png(&path).unwrap();

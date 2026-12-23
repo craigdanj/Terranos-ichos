@@ -5,7 +5,8 @@ use super::menu::{Kind, Open};
 use super::widgets::{hint, hit, star};
 use super::{Panel, SIZE};
 use crate::presets::{self, Favourites};
-use crate::ui::{App, DeviceAction, col, wt_editor::WtEditor};
+use super::themes::colours;
+use crate::ui::{App, DeviceAction, wt_editor::WtEditor};
 use crate::wavetables::{DISPLAY_LEN, FRAME_LEN};
 use crate::wtedit::{Basic, HARMONIC_VIEW, MAX_FRAMES};
 use ichos::vello::paint::alpha;
@@ -232,7 +233,7 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         if pill(
             ui,
             "PANIC",
-            col::E1,
+            colours().e1,
             Pos2::new(body.left(), body.top() + 34.0),
         )
         .clicked
@@ -293,7 +294,7 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         ("REFRESH DEVICES", DeviceAction::RefreshDevices),
         ("PANIC", DeviceAction::Panic),
     ] {
-        let r = pill(ui, text, col::E1, Pos2::new(x, y));
+        let r = pill(ui, text, colours().e1, Pos2::new(x, y));
         if r.clicked {
             action = Some(a);
         }
@@ -364,7 +365,7 @@ fn save_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     let b = pill(
         ui,
         "SAVE",
-        col::E1,
+        colours().e1,
         Pos2::new(body.right() - w, body.top() + 80.0),
     );
     hint(
@@ -456,7 +457,7 @@ fn browser_window(ui: &mut Ui<'_>, app: &mut App) {
     app.browser.scroll = app.browser.scroll.clamp(0.0, max_scroll);
     let theme = ui.theme().clone();
     let pal = theme.palette.clone();
-    let head = theme.typography.label().size(10.5).color(col::E1);
+    let head = theme.typography.label().size(10.5).color(colours().e1);
     let name = theme
         .typography
         .label()
@@ -497,7 +498,7 @@ fn browser_window(ui: &mut Ui<'_>, app: &mut App) {
                 let current = *i == app.preset && app.random_label.is_none();
                 if current || drag.hovered {
                     let fill = if current {
-                        alpha(col::E1, 0.28)
+                        alpha(colours().e1, 0.28)
                     } else {
                         alpha(pal.highlight, 0.5)
                     };

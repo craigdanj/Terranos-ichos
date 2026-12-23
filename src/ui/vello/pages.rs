@@ -8,7 +8,8 @@ use super::widgets::{
 use super::{KEYS, PAGE, Panel};
 use crate::dsp::shared::Shared;
 use crate::params::*;
-use crate::ui::{App, col};
+use super::themes::colours;
+use crate::ui::App;
 use ichos::vello::layout::columns;
 use ichos::vello::paint::alpha;
 use ichos::vello::skin::SurfaceKind;
@@ -20,16 +21,6 @@ use ichos::vello::{
 };
 
 const GAP: f32 = 12.0;
-
-/// Each macro's colour: its knob's ring and its chip.
-const MACRO_COLOURS: [Color32; 4] = [
-    col::E2,
-    Color32::from_rgb(240, 100, 96),
-    Color32::from_rgb(246, 160, 64),
-    Color32::from_rgb(168, 124, 255),
-];
-const GREY: Color32 = Color32::from_gray(110);
-const F2: Color32 = Color32::from_rgb(240, 130, 200);
 
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
     Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1))
@@ -132,9 +123,9 @@ fn mseg_playhead(shared: &Shared, i: usize) -> Option<f32> {
 /// The MSEG's TIME knob, or its division when synced.
 fn mseg_time<'a>(m: &'a MsegParams, d: f32) -> super::widgets::PKnob<'a> {
     if m.sync.get() > 0.5 {
-        div_knob(&m.div, "TIME", d, col::MOD)
+        div_knob(&m.div, "TIME", d, colours().modulation)
     } else {
-        knob(&m.time, "TIME", d, col::MOD).log().fmt(|v| {
+        knob(&m.time, "TIME", d, colours().modulation).log().fmt(|v| {
             if v < 1.0 {
                 format!("{:.0} ms", v * 1000.0)
             } else {
@@ -147,7 +138,7 @@ fn mseg_time<'a>(m: &'a MsegParams, d: f32) -> super::widgets::PKnob<'a> {
 /// The MSEG's mode, sync and shapes, in a row from `at`.
 fn mseg_options(ui: &mut Ui<'_>, panel: &mut Panel, m: &MsegParams, which: usize, at: Pos2) {
     let seg = Rect::from_min_size(at, Vec2::new(110.0, 24.0));
-    segmented(ui, &m.mode, &MSEG_MODES, col::MOD, seg);
+    segmented(ui, &m.mode, &MSEG_MODES, colours().modulation, seg);
     ui.tooltip(
         seg,
         "ENV: play once per note and hold the last point · LOOP: repeat like an LFO",
@@ -155,12 +146,12 @@ fn mseg_options(ui: &mut Ui<'_>, panel: &mut Panel, m: &MsegParams, which: usize
     let sw = labelled_switch(
         ui,
         &m.sync,
-        col::MOD,
+        colours().modulation,
         Pos2::new(seg.right() + 14.0, at.y + 2.0),
         "SYNC",
     );
     ui.tooltip(sw, "Lock the length to the tempo");
-    let r = pill_at(ui, "SHAPES", col::MOD, sw.right() + 14.0, seg.center().y);
+    let r = pill_at(ui, "SHAPES", colours().modulation, sw.right() + 14.0, seg.center().y);
     if r.clicked {
         panel.menu = Some(Open::new(
             r.rect.left_bottom(),
@@ -200,7 +191,7 @@ pub(crate) fn synth_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
 }
 
 fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r: Rect) {
-    let accent = if e == 0 { col::E1 } else { col::E2 };
+    let accent = if e == 0 { colours().e1 } else { colours().e2 };
     let (params, shared, bank) = (app.params.clone(), app.shared.clone(), app.bank.clone());
     let ep = &params.eng[e];
     let kind = idx(&ep.kind).min(3);
@@ -256,7 +247,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
     }
     let on = ep.on.get() > 0.5;
     let live = shared.is_live() && on;
-    let tint = if on { accent } else { GREY };
+    let tint = if on { accent } else { colours().off };
     let screen = Rect::from_min_size(body.min, Vec2::new(226.0, 150.0));
     if kind == ENG_ANALOG {
         let lp = live.then(|| shared.live_pos(e));
@@ -424,7 +415,7 @@ fn sample_body(
     let ep = &params.eng[e];
     let on = ep.on.get() > 0.5;
     let granular = idx(&ep.smp_mode) == 1;
-    let tint = if on { accent } else { GREY };
+    let tint = if on { accent } else { colours().off };
     if bank.samples.is_empty() {
         hint(
             ui,
@@ -588,7 +579,7 @@ fn sample_body(
 
 fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     let (params, shared) = (app.params.clone(), app.shared.clone());
-    let accent = col::FILTER;
+    let accent = colours().filter;
     let m = Module::new("FILTERS").show(ui, r);
     let cy = m.header.center().y;
     segmented(
@@ -623,7 +614,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
                 gain_db: gain,
                 q,
                 enabled: i == 0 || routing != 2,
-                color: if i == 0 { accent } else { F2 },
+                color: if i == 0 { accent } else { colours().filter2 },
             }
         })
         .collect();
@@ -651,7 +642,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     let mut y = eq.bottom() + 10.0;
     for i in 0..2 {
         let f = &params.filt[i];
-        let c = if i == 0 { accent } else { F2 };
+        let c = if i == 0 { accent } else { colours().filter2 };
         caption(
             ui,
             Pos2::new(body.left(), y + 12.0),
@@ -685,13 +676,13 @@ fn amp_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     let (params, shared) = (app.params.clone(), app.shared.clone());
     let m = Module::new("AMP").show(ui, r);
     Led::new(shared.amp_level())
-        .color(col::AMP)
+        .color(colours().amp)
         .radius(4.5)
         .show_at(ui, Pos2::new(m.header.right() - 8.0, m.header.center().y));
     let body = m.body;
     let env = Rect::from_min_size(body.min, Vec2::new(body.width() - 76.0, body.height()));
-    envelope(ui, &params.amp, env, col::AMP, "amp");
-    knob(&params.velocity, "VELOCITY", 40.0, col::AMP).show(
+    envelope(ui, &params.amp, env, colours().amp, "amp");
+    knob(&params.velocity, "VELOCITY", 40.0, colours().amp).show(
         ui,
         standing(Pos2::new(body.right() - 34.0, body.top() + 76.0)),
         &params,
@@ -714,7 +705,7 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
         ui,
         panel,
         src,
-        col::MOD,
+        colours().modulation,
         Pos2::new(m.header.right() - chip_w, m.header.center().y - 9.0),
     );
     let body = m.body;
@@ -722,7 +713,7 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
     let tabs = Rect::from_min_size(body.min, Vec2::new(body.width(), 26.0));
     let labels = ["ENV 2", "ENV 3", "LFO 1", "LFO 2", "MSEG 1", "MSEG 2"];
     if ichos::vello::Segmented::new(Choice::index(&mut t, &labels))
-        .accent(col::MOD)
+        .accent(colours().modulation)
         .show(ui, tabs)
         .changed
     {
@@ -739,7 +730,7 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
                 ui,
                 &params.env[tab],
                 env,
-                col::MOD,
+                colours().modulation,
                 if tab == 0 { "env2" } else { "env3" },
             );
             let v = if live {
@@ -748,7 +739,7 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
                 0.0
             };
             Meter::new(v)
-                .colors([(0.0, col::MOD), (0.7, col::MOD), (1.0, Color32::WHITE)])
+                .colors([(0.0, colours().modulation), (0.7, colours().modulation), (1.0, Color32::WHITE)])
                 .show(
                     ui,
                     rect(content.right() - 10.0, top, content.right(), body.bottom()),
@@ -766,7 +757,7 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
                 ui,
                 mp,
                 ed,
-                col::MOD,
+                colours().modulation,
                 mseg_playhead(&shared, tab - 4),
                 &format!("small{tab}"),
             );
@@ -798,12 +789,12 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
             );
             LfoDisplay::new(LfoShape::ALL[shape], phase)
                 .cycles(2.0)
-                .accent(col::MOD)
+                .accent(colours().modulation)
                 .show(ui, disp);
             let rate = if lp.sync.get() > 0.5 {
-                div_knob(&lp.div, "RATE", 40.0, col::MOD)
+                div_knob(&lp.div, "RATE", 40.0, colours().modulation)
             } else {
-                knob(&lp.rate, "RATE", 40.0, col::MOD).log()
+                knob(&lp.rate, "RATE", 40.0, colours().modulation).log()
             };
             rate.show(
                 ui,
@@ -813,14 +804,14 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
                 panel,
             );
             let x = disp.right() + 78.0;
-            labelled_switch(ui, &lp.retrig, col::MOD, Pos2::new(x, top + 12.0), "RETRIG");
-            let s = labelled_switch(ui, &lp.sync, col::MOD, Pos2::new(x, top + 44.0), "SYNC");
+            labelled_switch(ui, &lp.retrig, colours().modulation, Pos2::new(x, top + 12.0), "RETRIG");
+            let s = labelled_switch(ui, &lp.sync, colours().modulation, Pos2::new(x, top + 44.0), "SYNC");
             ui.tooltip(s, "Lock the rate to the tempo");
             segmented(
                 ui,
                 &lp.shape,
                 &LFO_SHAPES,
-                col::MOD,
+                colours().modulation,
                 rect(
                     body.left(),
                     body.bottom() - 24.0,
@@ -839,7 +830,7 @@ fn macros_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     let knobs = ["TONE", "MORPH", "WARP", "WIDTH"]
         .iter()
         .enumerate()
-        .map(|(i, name)| knob(&params.macros[i], name, 46.0, MACRO_COLOURS[i]))
+        .map(|(i, name)| knob(&params.macros[i], name, 46.0, colours().macro_knobs[i]))
         .collect();
     spread(
         ui,
@@ -859,7 +850,7 @@ fn macros_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
             ui,
             panel,
             SRC_MACRO + i,
-            MACRO_COLOURS[i],
+            colours().macro_knobs[i],
             Pos2::new(c - cw * 0.5, body.top() + 122.0),
         );
     }
@@ -875,14 +866,14 @@ fn voice_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         m.header.right(),
         cy + 12.0,
     );
-    segmented(ui, &params.quality, &QUALITY, col::E2, q);
+    segmented(ui, &params.quality, &QUALITY, colours().e2, q);
     ui.tooltip(q, "Oversampling for warp modes and FM: removes the harsh aliasing on high notes. 2× is a good default; 4× is cleaner but uses more CPU");
     let body = m.body;
     segmented(
         ui,
         &params.mode,
         &VOICE_MODES,
-        col::E2,
+        colours().e2,
         Rect::from_min_size(body.min, Vec2::new(body.width(), 26.0)),
     );
     let base = body.top() + 34.0 + 88.0;
@@ -890,7 +881,7 @@ fn voice_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     row.add(
         ui,
         panel,
-        knob(&params.glide, "GLIDE", 40.0, col::E2).fmt(|v| {
+        knob(&params.glide, "GLIDE", 40.0, colours().e2).fmt(|v| {
             if v <= 0.0005 {
                 "Off".into()
             } else {
@@ -901,12 +892,12 @@ fn voice_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     row.add(
         ui,
         panel,
-        knob(&params.bend, "BEND", 40.0, col::E2)
+        knob(&params.bend, "BEND", 40.0, colours().e2)
             .step(1.0)
             .fmt(|v| format!("±{v:.0} st")),
     );
     let x = row.space(50.0);
-    let sw = super::widgets::switch(ui, &params.mpe, col::E2, Pos2::new(x + 4.0, base - 62.0));
+    let sw = super::widgets::switch(ui, &params.mpe, colours().e2, Pos2::new(x + 4.0, base - 62.0));
     caption(ui, Pos2::new(x + 10.0, base - 10.0), "MPE");
     ui.tooltip(sw.rect,
         "MPE: each note on MIDI channels 2–16 gets its own pitch bend, pressure (AFTER) and slide (CC 74). Channel 1 stays global",
@@ -915,7 +906,7 @@ fn voice_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         row.add(
             ui,
             panel,
-            knob(&params.mpe_bend, "MPE BEND", 40.0, col::E2)
+            knob(&params.mpe_bend, "MPE BEND", 40.0, colours().e2)
                 .step(1.0)
                 .fmt(|v| format!("±{v:.0} st"))
                 .help("Pitch-bend range of each note (48 is the MPE standard)"),
@@ -935,10 +926,10 @@ pub(crate) fn keys_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: 
     let body = m.body;
     let (top, bottom) = (body.top(), body.bottom());
     Wheel::pitch(&mut bend)
-        .accent(col::E1)
+        .accent(colours().e1)
         .show(ui, rect(body.left(), top, body.left() + 30.0, bottom));
     if Wheel::modulation(&mut wheel)
-        .accent(col::MOD)
+        .accent(colours().modulation)
         .show(
             ui,
             rect(body.left() + 40.0, top, body.left() + 70.0, bottom),
@@ -950,7 +941,7 @@ pub(crate) fn keys_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: 
     let kx = body.left() + 82.0;
     let (_, events) = Keyboard::new(36..=96)
         .held(&held)
-        .highlight_color(col::E1)
+        .highlight_color(colours().e1)
         .show(ui, rect(kx, top, kx + 36.0 * 24.0, bottom));
     let cx = kx + 36.0 * 24.0 + 14.0;
     let step = (body.height() - 18.0) / 5.0;
@@ -958,7 +949,7 @@ pub(crate) fn keys_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: 
         .into_iter()
         .enumerate()
     {
-        source_chip(ui, panel, s, col::MOD, Pos2::new(cx, top + i as f32 * step));
+        source_chip(ui, panel, s, colours().modulation, Pos2::new(cx, top + i as f32 * step));
     }
     // The output: level meters over the waveform, and the volume beside.
     let out = rect(cx + 90.0, top, body.right() - 76.0, bottom);
@@ -1004,10 +995,10 @@ pub(crate) fn keys_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: 
             })
             .collect();
         let mut p = ui.painter();
-        p.clipped(wave, |p| p.glow_curve(&pts, 1.5, col::E2, 4.0));
+        p.clipped(wave, |p| p.glow_curve(&pts, 1.5, colours().e2, 4.0));
     }
     let kc = Pos2::new(body.right() - 34.0, body.center().y - 6.0);
-    knob(&params.volume, "OUTPUT", 42.0, col::E2).show(
+    knob(&params.volume, "OUTPUT", 42.0, colours().e2).show(
         ui,
         |size| Rect::from_center_size(kc, size),
         &params,
@@ -1045,12 +1036,12 @@ pub(crate) fn mod_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     let before = mx.clone();
     let rows: Vec<Color32> = (0..NS)
         .map(|s| match s.checked_sub(SRC_MACRO) {
-            Some(i) if i < 4 => MACRO_COLOURS[i],
-            _ => col::MOD,
+            Some(i) if i < 4 => colours().macro_knobs[i],
+            _ => colours().modulation,
         })
         .collect();
     ModMatrix::new(&mut mx, &SOURCES, &DESTS)
-        .accent(col::MOD)
+        .accent(colours().modulation)
         .row_colors(&rows)
         .ticks(true)
         .show(ui, grid);
@@ -1094,9 +1085,9 @@ pub(crate) fn mod_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     for s in 0..NS {
         let cy = body.top() + row_h * (s as f32 + 0.5);
         let c = if (SRC_MACRO..SRC_MACRO + 4).contains(&s) {
-            MACRO_COLOURS[s - SRC_MACRO]
+            colours().macro_knobs[s - SRC_MACRO]
         } else {
-            col::MOD
+            colours().modulation
         };
         source_chip(ui, panel, s, c, Pos2::new(body.left(), cy - 9.0));
         let v = if live { shared.source(s) } else { 0.0 };
@@ -1158,7 +1149,7 @@ fn matrix_drop(ui: &mut Ui<'_>, panel: &Panel, params: &Params, grid: Rect) {
         cell,
     );
     let mut p = ui.painter();
-    p.rect_stroke(column, 6.0, Stroke::new(2.0, col::MOD));
+    p.rect_stroke(column, 6.0, Stroke::new(2.0, colours().modulation));
     p.rect_stroke(cell_r.expand(1.0), 4.0, Stroke::new(2.0, Color32::WHITE));
     if ui.input().released {
         super::super::controls::drop_source(params, src, d, ui.input().shift);
@@ -1178,7 +1169,7 @@ fn mseg_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         cy + 12.0,
     );
     if ichos::vello::Segmented::new(Choice::index(&mut t, &["MSEG 1", "MSEG 2"]))
-        .accent(col::MOD)
+        .accent(colours().modulation)
         .show(ui, tabs)
         .changed
     {
@@ -1189,7 +1180,7 @@ fn mseg_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         ui,
         panel,
         SRC_MSEG + t,
-        col::MOD,
+        colours().modulation,
         Pos2::new(tabs.left() - 12.0 - cw, cy - 9.0),
     );
     let body = m.body;
@@ -1205,7 +1196,7 @@ fn mseg_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         ui,
         mp,
         ed,
-        col::MOD,
+        colours().modulation,
         mseg_playhead(&shared, t),
         &format!("big{t}"),
     );
@@ -1225,7 +1216,7 @@ fn mseg_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
 pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     let (params, shared) = (app.params.clone(), app.shared.clone());
     let ap = &params.arp;
-    let accent = col::ARP;
+    let accent = colours().arp;
     let hosted = app.host.host_clock();
     let (top, mid) = (PAGE.top(), 290.0);
 
@@ -1565,13 +1556,13 @@ fn fx_chain(ui: &mut Ui<'_>, panel: &mut Panel, params: &Params, cy: f32) {
         }
         let mut p = ui.painter();
         if on {
-            p.soft_rect(r, 13.0, alpha(col::FX, 0.18), 8.0);
+            p.soft_rect(r, 13.0, alpha(colours().fx, 0.18), 8.0);
         }
-        p.rect_filled(r, 13.0, if on { alpha(col::FX, 0.2) } else { pal.well });
+        p.rect_filled(r, 13.0, if on { alpha(colours().fx, 0.2) } else { pal.well });
         let edge = if hot {
             Color32::WHITE
         } else {
-            alpha(col::FX, if on { 0.9 } else { 0.35 })
+            alpha(colours().fx, if on { 0.9 } else { 0.35 })
         };
         p.rect_stroke(
             r.shrink(0.5),
@@ -1584,7 +1575,7 @@ fn fx_chain(ui: &mut Ui<'_>, panel: &mut Panel, params: &Params, cy: f32) {
             Icon::Power,
             Rect::from_center_size(Pos2::new(r.left() + 15.0, cy), Vec2::splat(12.0)),
             if on {
-                col::FX
+                colours().fx
             } else {
                 alpha(pal.text_dim, 0.6)
             },
@@ -1607,7 +1598,7 @@ fn fx_chain(ui: &mut Ui<'_>, panel: &mut Panel, params: &Params, cy: f32) {
     if let (Some(u), Some(at)) = (panel.fx_drag, ui.input().pointer) {
         let r = Rect::from_center_size(at, Vec2::new(104.0, 26.0));
         let mut p = ui.painter();
-        p.rect_filled(r, 13.0, alpha(col::FX, 0.6));
+        p.rect_filled(r, 13.0, alpha(colours().fx, 0.6));
         p.text(
             r.center(),
             Align2::CENTER_CENTER,
@@ -1724,7 +1715,7 @@ fn fx_module(
     let m: ModuleRects = Module::new(FX_NAMES[u]).show(ui, r);
     let cy = m.header.center().y;
     let mut x = m.header.right() - 13.0;
-    power(ui, &params.fx_on[u], col::FX, Pos2::new(x, cy));
+    power(ui, &params.fx_on[u], colours().fx, Pos2::new(x, cy));
     x -= 30.0;
     if pos + 1 < NFX {
         let at = Pos2::new(x, cy);
@@ -1761,7 +1752,7 @@ fn fx_module(
         let sw = labelled_switch(
             ui,
             &params.delay_sync,
-            col::FX,
+            colours().fx,
             Pos2::new(x - 86.0, cy - 10.0),
             "SYNC",
         );
@@ -1770,7 +1761,7 @@ fn fx_module(
 
     let body = m.body;
     let on = params.fx_on[u].get() > 0.5;
-    let accent = if on { col::FX } else { Color32::from_gray(120) };
+    let accent = if on { colours().fx } else { Color32::from_gray(120) };
     let synced = u == FX_DELAY && params.delay_sync.get() > 0.5;
     let mut top = body.top();
     match u {
@@ -1857,7 +1848,7 @@ fn fx_module(
             body.bottom() - 18.0,
         );
         Meter::new((gr / 24.0).clamp(0.0, 1.0))
-            .colors([(0.0, col::FX), (0.6, col::FX), (1.0, Color32::WHITE)])
+            .colors([(0.0, colours().fx), (0.6, colours().fx), (1.0, Color32::WHITE)])
             .show(ui, mr);
         caption(ui, Pos2::new(mr.left() - 3.0, body.bottom() - 7.0), "GR");
         ui.tooltip(mr, format!("Gain reduction {gr:.1} dB"));
@@ -1910,7 +1901,7 @@ pub(crate) fn fx_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         Pos2::new(spec_r.right() + GAP, body.top()),
         Vec2::splat(gon),
     );
-    Goniometer::new(&pairs).tint(col::E2).show(ui, g);
+    Goniometer::new(&pairs).tint(colours().e2).show(ui, g);
     let mx = g.right() + GAP;
     let a = &app.analysis;
     for i in 0..2 {

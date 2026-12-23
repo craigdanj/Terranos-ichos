@@ -226,6 +226,8 @@ pub struct App {
     pub wt_editor: Option<wt_editor::WtEditor>,
     pub(crate) presets: Vec<Preset>,
     pub(crate) preset: usize,
+    /// The colour theme the Vello panel is drawn in.
+    pub(crate) colour_theme: vello::themes::ColourTheme,
     pub(crate) show_settings: bool,
     pub(crate) show_save: bool,
     pub(crate) browser: browser::Browser,
@@ -365,6 +367,7 @@ impl App {
             wt_editor: None,
             presets,
             preset: index,
+            colour_theme: Default::default(),
             show_settings: false,
             show_save: false,
             browser: browser::Browser::default(),

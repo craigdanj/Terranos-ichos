@@ -320,8 +320,9 @@ fn screenshot(app: App, path: &str) -> Result<(), Box<dyn std::error::Error>> {
         std::thread::sleep(Duration::from_millis(16));
     }
     let mut panel = super::vello::Panel::default();
+    let theme = shell.app.colour_theme.theme();
     let shot =
-        ichos::vello::offscreen::render(super::vello::SIZE, 2.0, super::vello::theme(), |ui| {
+        ichos::vello::offscreen::render(super::vello::SIZE, 2.0, theme, |ui| {
             panel.show(ui, &mut shell.app)
         })
         .ok_or("no GPU to draw the screenshot with")?;
