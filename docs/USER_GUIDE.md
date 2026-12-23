@@ -191,7 +191,7 @@ it, or click the switch and use the arrow keys.
 | **BPM** box | Tempo for synced LFOs, the delay and the arpeggiator. In a plugin it shows the host's tempo, labelled **HOST** |
 | **Volume knob** | Master output volume |
 | **Meters** | Left and right output levels with peak hold |
-| **⚙ Gear** | Audio and MIDI settings (in the plugin: panic) |
+| **⚙ Gear** | Settings: audio and MIDI (desktop app), the [colour theme](#colour-themes), and panic |
 
 Status messages, such as "Loaded Prism Pad" or "Imported …", appear in small
 text at the bottom-left of the window.
@@ -217,6 +217,24 @@ To bring it down: play fewer notes at once, lower UNISON, choose 1× or 2×,
 turn off unused effects, or (desktop app) choose a different audio device. In
 a plugin, the host's buffer size also matters: very small buffers leave
 less room for the peak.
+
+### Colour themes
+
+The settings window (⚙) shows five colour themes as swatches; click one and
+the whole panel changes at once:
+
+| Theme | Look |
+|---|---|
+| **Graphite** | Neutral dark grey, the original look |
+| **Slate** | Cool blue-grey |
+| **Midnight** | Deep navy in cooler colours |
+| **Amber** | Warm brown-black lit in amber, brass, rust and patina |
+| **Daylight** | Light grey, with deeper colours that read on it |
+
+Each part of the synth keeps its own colour in every theme (the engines, the
+filters, modulation, effects …), tuned to the theme. The choice is
+remembered in `~/.terranos/settings.json` and shared by the desktop app and
+the plugin: whichever you set it in last, both open in it.
 
 ---
 

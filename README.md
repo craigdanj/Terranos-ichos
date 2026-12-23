@@ -33,11 +33,12 @@ cargo ichos install terranos --release   # build and install them for your DAWs
 
 Play with the on-screen keyboard, a MIDI controller, or the computer keyboard
 (`A W S E D F T G Y H U J K O L P ;`, `Z`/`X` change octave). The gear icon opens
-audio-device and MIDI-input settings. If no output can be opened, Terranos runs
+the settings: audio device, MIDI input and the colour theme (Graphite, Slate,
+Midnight, Amber or Daylight). If no output can be opened, Terranos runs
 in **preview mode**: everything works, including the meters and the live
 modulation display, but the audio is discarded. The app remembers your audio
-output, MIDI input, last preset, window size and MIDI-learn
-links in `~/.terranos/settings.json`, and the sound exactly as you left it,
+output, MIDI input, last preset, window size, MIDI-learn links and colour
+theme in `~/.terranos/settings.json` (the plugin shares the theme), and the sound exactly as you left it,
 unsaved edits included, in `~/.terranos/session.ichosstate`.
 
 The window is resizable: drag its corner and the whole interface scales with it,
