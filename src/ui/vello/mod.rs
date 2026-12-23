@@ -409,6 +409,27 @@ mod tests {
         App::new(params, bank, shared, Box::new(Silent), Some("Init"), true, Some(page))
     }
 
+    /// Draws each page in each colour theme, to
+    /// `target/terranos-theme-<name>-<page>.png`.
+    #[test]
+    #[ignore = "renders on the GPU; run by hand to look at the themes"]
+    fn theme_snapshots() {
+        for theme in ColourTheme::ALL {
+            for page in ["synth", "mod", "arp", "fx"] {
+                let mut app = app(page);
+                app.colour_theme = theme;
+                let mut panel = Panel::default();
+                let shot = ichos::vello::offscreen::render(SIZE, 1.0, theme.theme(), |ui| panel.show(ui, &mut app));
+                if let Some(shot) = shot {
+                    let name = theme.name().to_lowercase();
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join(format!("target/terranos-theme-{name}-{page}.png"));
+                    shot.save_png(&path).unwrap();
+                }
+            }
+        }
+    }
+
     /// Draws each page without a window, to `target/terranos-<page>.png`.
     #[test]
     #[ignore = "renders on the GPU; run by hand to look at the panel"]

@@ -506,10 +506,22 @@ pub(crate) fn chip_size(ui: &mut Ui<'_>, s: usize) -> Vec2 {
 
 pub(crate) fn paint_chip(ui: &mut Ui<'_>, rect: Rect, s: usize, accent: Color32, strong: bool) {
     let theme = ui.theme().clone();
-    let style = theme.typography.scale().size(10.0).color(Color32::WHITE);
+    // white on a dark panel; the colour itself, deepened, on a light one
+    let light = theme.palette.is_light();
+    let ink = if light {
+        mix(accent, Color32::BLACK, 0.2)
+    } else {
+        Color32::WHITE
+    };
+    let style = theme.typography.scale().size(10.0).color(ink);
     let mut p = ui.painter();
     let r = rect.height() * 0.5;
-    p.rect_filled(rect, r, alpha(accent, if strong { 0.45 } else { 0.16 }));
+    let fill = match (strong, light) {
+        (true, false) => 0.45,
+        (true, true) => 0.3,
+        (false, _) => 0.16,
+    };
+    p.rect_filled(rect, r, alpha(accent, fill));
     p.rect_stroke(rect.shrink(0.5), r, Stroke::new(1.0, alpha(accent, 0.8)));
     // grip: two columns of three dots
     for c in 0..2 {
@@ -518,7 +530,7 @@ pub(crate) fn paint_chip(ui: &mut Ui<'_>, rect: Rect, s: usize, accent: Color32,
                 rect.left() + 8.0 + c as f32 * 3.5,
                 rect.center().y - 4.0 + row as f32 * 4.0,
             );
-            p.circle_filled(pt, 1.0, alpha(Color32::WHITE, 0.7));
+            p.circle_filled(pt, 1.0, alpha(ink, 0.7));
         }
     }
     p.text(
