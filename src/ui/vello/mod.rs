@@ -16,7 +16,7 @@ mod widgets;
 use super::{App, ShellCell, col};
 use ichos::vello::paint::alpha;
 use ichos::vello::{
-    Align2, Color32, IconButton, Icon, Led, PresetAction, PresetBar, Pos2, Rect, Stroke, TextStyle, Theme, Palette, Ui, Vec2, VelloEditor,
+    Align2, Color32, IconButton, Icon, Led, PresetAction, PresetBar, Pos2, Rect, Stroke, Theme, Palette, Ui, Vec2, VelloEditor,
 };
 use std::time::Instant;
 
@@ -49,9 +49,6 @@ const STATUS: Rect = Rect {
 
 const PAGES: [&str; 4] = ["SYNTH", "MOD", "ARP", "FX"];
 
-/// How long the pointer rests on something before its help shows.
-const TIP_DELAY: f32 = 0.6;
-
 /// The theme the panel is drawn in.
 pub fn theme() -> Theme {
     Theme::skeuomorphic()
@@ -72,10 +69,6 @@ pub struct Panel {
     pub(crate) fx_drag: Option<usize>,
     /// Where each engine module is, for files dropped on one.
     pub(crate) engine_rects: [Rect; 2],
-    /// This frame's hover help: the area and its text.
-    tip: Option<(Rect, String)>,
-    /// The area the pointer has rested on, and since when.
-    resting: Option<(Rect, f32)>,
     /// Put the cursor in the save window's name field when it opens.
     pub(crate) save_focus: bool,
 }
@@ -89,8 +82,6 @@ impl Default for Panel {
             chip: None,
             fx_drag: None,
             engine_rects: [Rect::NOTHING; 2],
-            tip: None,
-            resting: None,
             save_focus: false,
         }
     }
@@ -103,13 +94,6 @@ impl std::fmt::Debug for Panel {
 }
 
 impl Panel {
-    /// Hover help for `rect`, shown when the pointer rests on it.
-    pub(crate) fn tip(&mut self, ui: &Ui<'_>, rect: Rect, text: impl Into<String>) {
-        if ui.hovers(rect) {
-            self.tip = Some((rect, text.into()));
-        }
-    }
-
     /// Draws the whole panel; called every frame.
     pub fn show(&mut self, ui: &mut Ui<'_>, app: &mut App) {
         let now = Instant::now();
@@ -143,7 +127,6 @@ impl Panel {
             covers.push(r);
         }
 
-        self.tip = None;
         ui.beneath(&covers, |ui| {
             self.header(ui, app);
             match app.page {
@@ -172,7 +155,6 @@ impl Panel {
             self.chip = None;
             self.fx_drag = None;
         }
-        self.show_tip(ui);
 
         let busy = ui.input().primary_down;
         let t = app.started.elapsed().as_secs_f64();
@@ -193,51 +175,6 @@ impl Panel {
         ui.painter().line_segment([from, at], Stroke::new(1.5, alpha(accent, 0.6)));
         let size = widgets::chip_size(ui, s);
         widgets::paint_chip(ui, Rect::from_min_size(at + Vec2::new(8.0, 8.0), size), s, accent, true);
-    }
-
-    /// The hover help, once the pointer has rested on its area.
-    fn show_tip(&mut self, ui: &mut Ui<'_>) {
-        let Some((rect, text)) = self.tip.take() else {
-            self.resting = None;
-            return;
-        };
-        let since = match self.resting {
-            Some((r, t)) if r == rect => t,
-            _ => {
-                self.resting = Some((rect, self.time));
-                self.time
-            }
-        };
-        if self.time - since < TIP_DELAY || ui.input().primary_down {
-            return;
-        }
-        let Some(at) = ui.input().pointer else { return };
-        let theme = ui.theme().clone();
-        let style = theme.typography.label().size(11.0).color(theme.palette.text);
-        let lines = wrap(ui, &text, &style, 320.0);
-        let line_h = 15.0;
-        let w = lines.iter().map(|l| ui.text_size(l, &style).x).fold(0.0, f32::max) + 20.0;
-        let h = lines.len() as f32 * line_h + 12.0;
-        let mut r = Rect::from_min_size(at + Vec2::new(14.0, 18.0), Vec2::new(w, h));
-        let (sw, sh) = (SIZE.0 as f32, SIZE.1 as f32);
-        if r.right() > sw - 4.0 {
-            r = r.translate(Vec2::new(sw - 4.0 - r.right(), 0.0));
-        }
-        if r.bottom() > sh - 4.0 {
-            r = r.translate(Vec2::new(0.0, at.y - 10.0 - r.bottom()));
-        }
-        let mut p = ui.painter();
-        p.soft_rect(r.translate(Vec2::new(0.0, 3.0)), 6.0, Color32::from_black_alpha(150), 10.0);
-        p.rect_filled(r, 6.0, theme.palette.well);
-        p.rect_stroke(r, 6.0, Stroke::new(1.0, theme.palette.highlight));
-        for (i, l) in lines.iter().enumerate() {
-            p.text(
-                Pos2::new(r.left() + 10.0, r.top() + 6.0 + line_h * (i as f32 + 0.5)),
-                Align2::LEFT_CENTER,
-                l,
-                &style,
-            );
-        }
     }
 
     fn header(&mut self, ui: &mut Ui<'_>, app: &mut App) {
@@ -269,19 +206,19 @@ impl Panel {
             }
             None => {}
         }
-        self.tip(ui, bar, "Click the name to browse presets (⌘F). Save stores the sound as a user preset");
+        ui.tooltip(bar, "Click the name to browse presets (⌘F). Save stores the sound as a user preset");
         let mut x = bar.right() + 12.0;
         let can_undo = app.history.can_undo();
         if widgets::history_button(ui, Pos2::new(x + 14.0, cy), false, can_undo) {
             app.undo();
         }
-        self.tip(ui, Rect::from_center_size(Pos2::new(x + 14.0, cy), Vec2::splat(28.0)), "Undo (⌘Z / Ctrl+Z)");
+        ui.tooltip(Rect::from_center_size(Pos2::new(x + 14.0, cy), Vec2::splat(28.0)), "Undo (⌘Z / Ctrl+Z)");
         x += 34.0;
         let can_redo = app.history.can_redo();
         if widgets::history_button(ui, Pos2::new(x + 14.0, cy), true, can_redo) {
             app.redo();
         }
-        self.tip(ui, Rect::from_center_size(Pos2::new(x + 14.0, cy), Vec2::splat(28.0)), "Redo (⇧⌘Z / Ctrl+Y)");
+        ui.tooltip(Rect::from_center_size(Pos2::new(x + 14.0, cy), Vec2::splat(28.0)), "Redo (⇧⌘Z / Ctrl+Y)");
         x += 38.0;
         if app.random_label.is_none() {
             let fav = app.is_favourite();
@@ -289,7 +226,7 @@ impl Panel {
             if widgets::star(ui, star, fav) {
                 app.toggle_favourite();
             }
-            self.tip(ui, star, if fav { "Remove from favourites" } else { "Add to favourites" });
+            ui.tooltip(star, if fav { "Remove from favourites" } else { "Add to favourites" });
         }
         x += 28.0;
         let die = Rect::from_center_size(Pos2::new(x + 15.0, cy), Vec2::splat(30.0));
@@ -297,7 +234,7 @@ impl Panel {
             let vary = ui.input().shift;
             app.dice(vary);
         }
-        self.tip(ui, die, "Random sound (Shift-click: vary the current sound a little). Undo goes back");
+        ui.tooltip(die, "Random sound (Shift-click: vary the current sound a little). Undo goes back");
 
         // from the right: settings, volume, meters, tempo, voices, CPU
         let mut r = HEADER.right();
@@ -306,10 +243,10 @@ impl Panel {
         if IconButton::new(Icon::Gear).ghost().diameter(30.0).show_at(ui, at).clicked {
             app.show_settings = !app.show_settings;
         }
-        self.tip(ui, Rect::from_center_size(at, Vec2::splat(30.0)), if app.host.has_settings() { "Audio & MIDI settings" } else { "Settings: panic (all notes off)" });
+        ui.tooltip(Rect::from_center_size(at, Vec2::splat(30.0)), if app.host.has_settings() { "Audio & MIDI settings" } else { "Settings: panic (all notes off)" });
         r -= 44.0;
         let tempo = Rect::from_min_size(Pos2::new(r - 100.0, cy - 14.0), Vec2::new(100.0, 28.0));
-        widgets::tempo_box(ui, self, tempo, &app.params, &app.shared, app.host.host_clock());
+        widgets::tempo_box(ui, tempo, &app.params, &app.shared, app.host.host_clock());
         r -= 116.0;
         let voices = app.shared.voices();
         let dim = theme.typography.scale().size(10.0).color(pal.text_dim);
@@ -325,10 +262,10 @@ impl Panel {
             .color(col::AMP)
             .radius(3.5)
             .show_at(ui, Pos2::new(t.left() - 9.0, cy + 8.0));
-        self.tip(ui, Rect::from_center_size(Pos2::new(r - 30.0, cy), Vec2::new(64.0, 32.0)), "Voices playing, of 16");
+        ui.tooltip(Rect::from_center_size(Pos2::new(r - 30.0, cy), Vec2::new(64.0, 32.0)), "Voices playing, of 16");
         r -= 84.0;
         let cpu = Rect::from_min_size(Pos2::new(r - 74.0, cy - 13.0), Vec2::new(74.0, 26.0));
-        widgets::cpu_meter(ui, self, cpu, &app.shared);
+        widgets::cpu_meter(ui, cpu, &app.shared);
     }
 }
 
@@ -375,25 +312,6 @@ fn page_tabs(ui: &mut Ui<'_>, rect: Rect, open: usize) -> Option<usize> {
         }
     }
     picked
-}
-
-/// Splits `text` into lines no wider than `width`.
-pub(crate) fn wrap(ui: &mut Ui<'_>, text: &str, style: &TextStyle, width: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    for para in text.split('\n') {
-        let mut line = String::new();
-        for word in para.split(' ') {
-            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-            if !line.is_empty() && ui.text_size(&candidate, style).x > width {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_string();
-            } else {
-                line = candidate;
-            }
-        }
-        lines.push(line);
-    }
-    lines
 }
 
 /// The TERRANOS wordmark with its left edge at `left`, centred on `left.y`:

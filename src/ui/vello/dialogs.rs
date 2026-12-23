@@ -57,7 +57,7 @@ pub(crate) fn show(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     let mut above: Vec<Rect> = rects.clone();
     if app.wt_editor.is_some() {
         above.retain(|r| *r != WT);
-        ui.beneath(&above, |ui| wt_window(ui, app, panel));
+        ui.beneath(&above, |ui| wt_window(ui, app));
     }
     if app.browser.open {
         above.retain(|r| *r != BROWSER);
@@ -214,7 +214,11 @@ fn choice_box(ui: &mut Ui<'_>, id: &str, r: Rect, text: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
-    let title = if app.host.has_settings() { "Audio & MIDI" } else { "Settings" };
+    let title = if app.host.has_settings() {
+        "Audio & MIDI"
+    } else {
+        "Settings"
+    };
     let (body, close) = window(ui, SETTINGS, title);
     if close {
         app.show_settings = false;
@@ -225,12 +229,22 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             Rect::from_min_size(body.min, Vec2::new(body.width(), 20.0)),
             "Audio and MIDI are set by the host.",
         );
-        if pill(ui, "PANIC", col::E1, Pos2::new(body.left(), body.top() + 34.0)).clicked {
+        if pill(
+            ui,
+            "PANIC",
+            col::E1,
+            Pos2::new(body.left(), body.top() + 34.0),
+        )
+        .clicked
+        {
             app.host.panic();
         }
         hint(
             ui,
-            Rect::from_min_size(Pos2::new(body.left(), body.top() + 74.0), Vec2::new(body.width(), 18.0)),
+            Rect::from_min_size(
+                Pos2::new(body.left(), body.top() + 74.0),
+                Vec2::new(body.width(), 18.0),
+            ),
             "The interface scales with the window: drag its corner.",
         );
         return;
@@ -284,7 +298,7 @@ fn settings_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             action = Some(a);
         }
         if text == "PANIC" {
-            panel.tip(ui, r.rect, "All notes off");
+            ui.tooltip(r.rect, "All notes off");
         }
         x = r.rect.right() + 10.0;
     }
@@ -552,7 +566,7 @@ fn browser_window(ui: &mut Ui<'_>, app: &mut App) {
 // Wavetable editor
 // ---------------------------------------------------------------------------
 
-fn wt_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
+fn wt_window(ui: &mut Ui<'_>, app: &mut App) {
     let Some(mut ed) = app.wt_editor.take() else {
         return;
     };
@@ -616,7 +630,7 @@ fn wt_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             ed.checkpoint();
             ed.frame = ed.draft.duplicate(ed.frame);
         }
-        panel.tip(ui, r.rect, "Copy this frame and insert it after");
+        ui.tooltip(r.rect, "Copy this frame and insert it after");
         x = r.rect.right() + 8.0;
     }
     if n > 1 {
@@ -639,7 +653,7 @@ fn wt_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     // left: drawing canvas and harmonics
     let top = body.top() + 40.0;
     let canvas = Rect::from_min_size(Pos2::new(body.left(), top), Vec2::new(660.0, 290.0));
-    draw_canvas(ui, panel, &mut ed, canvas, accent);
+    draw_canvas(ui, &mut ed, canvas, accent);
     super::widgets::caption(
         ui,
         Pos2::new(body.left(), canvas.bottom() + 16.0),
@@ -673,7 +687,6 @@ fn wt_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     }
     side_tools(
         ui,
-        panel,
         &mut ed,
         Rect::from_min_max(Pos2::new(side.left(), view.bottom() + 12.0), side.max),
         accent,
@@ -719,7 +732,7 @@ fn wt_window(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
 }
 
 /// The drawing area for the current frame, with its neighbours ghosted.
-fn draw_canvas(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, rect: Rect, accent: Color32) {
+fn draw_canvas(ui: &mut Ui<'_>, ed: &mut WtEditor, rect: Rect, accent: Color32) {
     let inner = rect.shrink2(Vec2::new(10.0, 12.0));
     let to_screen = |i: usize, y: f32| {
         Pos2::new(
@@ -783,8 +796,7 @@ fn draw_canvas(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, rect: Rect
         }
     }
     p.glow_curve(&line(&ed.draft.frames[ed.frame]), 2.0, accent, 0.5);
-    panel.tip(
-        ui,
+    ui.tooltip(
         rect,
         "Draw with the mouse. Neighbouring frames are shown faintly.",
     );
@@ -845,7 +857,7 @@ fn harmonic_bars(ui: &mut Ui<'_>, ed: &mut WtEditor, rect: Rect, accent: Color32
     }
 }
 
-fn side_tools(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, area: Rect, accent: Color32) {
+fn side_tools(ui: &mut Ui<'_>, ed: &mut WtEditor, area: Rect, accent: Color32) {
     let theme = ui.theme().clone();
     let mut y = area.top() + 8.0;
     super::widgets::caption(ui, Pos2::new(area.left(), y), "THIS FRAME");
@@ -879,12 +891,11 @@ fn side_tools(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, area: Rect,
             ed.preview_dirty = true;
         }
         match text.as_str() {
-            "SMOOTH" => panel.tip(
-                ui,
+            "SMOOTH" => ui.tooltip(
                 r.rect,
                 "Halve the number of harmonics: softens a drawn frame",
             ),
-            "NORMALISE" => panel.tip(ui, r.rect, "Remove DC offset and scale to full level"),
+            "NORMALISE" => ui.tooltip(r.rect, "Remove DC offset and scale to full level"),
             _ => {}
         }
         x = r.rect.right() + 6.0;
@@ -917,8 +928,7 @@ fn side_tools(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, area: Rect,
         ed.frame = 0;
         ed.status = format!("{} frames", ed.draft.frames.len());
     }
-    panel.tip(
-        ui,
+    ui.tooltip(
         r.rect,
         "Crossfade between the current frames to make this many: draw a few key frames, then morph",
     );
@@ -941,7 +951,7 @@ fn side_tools(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, area: Rect,
     {
         ed.audio_frames = n as usize;
     }
-    panel.tip(ui, fr, "Frames to take across the recording");
+    ui.tooltip(fr, "Frames to take across the recording");
     let hz = Rect::from_min_size(Pos2::new(fr.right() + 10.0, y), Vec2::new(96.0, 26.0));
     NumberBox::value(&mut ed.pitch, 0.0..=2000.0)
         .speed(0.5)
@@ -949,7 +959,7 @@ fn side_tools(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, area: Rect,
         .unit("Hz")
         .id(Id::new("wt-pitch"))
         .show(ui, hz);
-    panel.tip(ui, hz, "Pitch of the recording; 0 = detect it");
+    ui.tooltip(hz, "Pitch of the recording; 0 = detect it");
     y += 36.0;
     let r = pill(ui, "ANALYSE AUDIO FILE…", accent, Pos2::new(area.left(), y));
     if r.clicked
@@ -960,7 +970,7 @@ fn side_tools(ui: &mut Ui<'_>, panel: &mut Panel, ed: &mut WtEditor, area: Rect,
     {
         ed.analyse_file(&path);
     }
-    panel.tip(ui, r.rect, "Pick a .wav of a pitched sound — or drop one here: each frame is one cycle rebuilt from its harmonics");
+    ui.tooltip(r.rect, "Pick a .wav of a pitched sound — or drop one here: each frame is one cycle rebuilt from its harmonics");
     let dim = theme
         .typography
         .scale()

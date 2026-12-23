@@ -6,7 +6,6 @@
 //! * double-click or right-click a point — delete it (a diamond: straighten)
 //! * hold Shift while dragging — snap to a 1/16 grid
 
-use super::Panel;
 use crate::mseg::Shape;
 use crate::params::MsegParams;
 use ichos::vello::paint::alpha;
@@ -55,7 +54,6 @@ fn snap(v: f32, on: bool) -> f32 {
 /// position.
 pub(crate) fn mseg_editor(
     ui: &mut Ui<'_>,
-    panel: &mut Panel,
     m: &MsegParams,
     rect: Rect,
     accent: Color32,
@@ -224,8 +222,7 @@ pub(crate) fn mseg_editor(
         );
         p.circle_filled(sp.to_screen(ph, s.eval(ph)), 3.5, Color32::WHITE);
     }
-    panel.tip(
-        ui,
+    ui.tooltip(
         rect,
         "Click: add point · drag: move · drag ◆: bend · double/right-click: delete · Shift: snap",
     );

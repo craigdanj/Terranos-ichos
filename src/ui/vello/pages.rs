@@ -148,8 +148,7 @@ fn mseg_time<'a>(m: &'a MsegParams, d: f32) -> super::widgets::PKnob<'a> {
 fn mseg_options(ui: &mut Ui<'_>, panel: &mut Panel, m: &MsegParams, which: usize, at: Pos2) {
     let seg = Rect::from_min_size(at, Vec2::new(110.0, 24.0));
     segmented(ui, &m.mode, &MSEG_MODES, col::MOD, seg);
-    panel.tip(
-        ui,
+    ui.tooltip(
         seg,
         "ENV: play once per note and hold the last point · LOOP: repeat like an LFO",
     );
@@ -160,7 +159,7 @@ fn mseg_options(ui: &mut Ui<'_>, panel: &mut Panel, m: &MsegParams, which: usize
         Pos2::new(seg.right() + 14.0, at.y + 2.0),
         "SYNC",
     );
-    panel.tip(ui, sw, "Lock the length to the tempo");
+    ui.tooltip(sw, "Lock the length to the tempo");
     let r = pill_at(ui, "SHAPES", col::MOD, sw.right() + 14.0, seg.center().y);
     if r.clicked {
         panel.menu = Some(Open::new(
@@ -168,7 +167,7 @@ fn mseg_options(ui: &mut Ui<'_>, panel: &mut Panel, m: &MsegParams, which: usize
             Kind::Shapes { mseg: which },
         ));
     }
-    panel.tip(ui, r.rect, "Start from a ready-made shape");
+    ui.tooltip(r.rect, "Start from a ready-made shape");
 }
 
 // ===========================================================================
@@ -214,7 +213,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
     power(ui, &ep.on, accent, Pos2::new(right - 13.0, cy));
     let seg = rect(right - 236.0, cy - 12.0, right - 32.0, cy + 12.0);
     segmented(ui, &ep.kind, &ENGINE_TYPES, accent, seg);
-    panel.tip(ui, seg, "WAVE: wavetable · ANALOG: virtual-analog shapes · FM: wavetable carrier, sine modulator · SAMPLE: sampler and granular");
+    ui.tooltip(seg, "WAVE: wavetable · ANALOG: virtual-analog shapes · FM: wavetable carrier, sine modulator · SAMPLE: sampler and granular");
     if kind != ENG_ANALOG {
         let at = Pos2::new(seg.left() - 16.0, cy);
         if IconButton::new(Icon::Download)
@@ -234,8 +233,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
         } else {
             "Import wavetable (.wav)…"
         };
-        panel.tip(
-            ui,
+        ui.tooltip(
             Rect::from_center_size(at, Vec2::splat(26.0)),
             format!("{what} — or drop a file on this engine"),
         );
@@ -244,8 +242,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
             if b.clicked {
                 app.open_wt_editor(e, Some(idx(&ep.table)), false);
             }
-            panel.tip(
-                ui,
+            ui.tooltip(
                 b.rect,
                 "Open the wavetable editor with this table (right-click the table name for more)",
             );
@@ -294,8 +291,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
                 },
             ));
         }
-        panel.tip(
-            ui,
+        ui.tooltip(
             screen,
             "Drag to scan the table · right-click to modulate the position",
         );
@@ -330,8 +326,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
                 },
             ));
         }
-        panel.tip(
-            ui,
+        ui.tooltip(
             side,
             "Click the arrows or scroll to change table · right-click to import, edit or make one",
         );
@@ -351,7 +346,7 @@ fn engine_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, e: usize, r:
             {
                 let _ = ep.ratio.set(ri as f32);
             }
-            panel.tip(ui, fm, "Modulator frequency as a multiple of the note");
+            ui.tooltip(fm, "Modulator frequency as a multiple of the note");
         } else {
             caption(
                 ui,
@@ -491,7 +486,7 @@ fn sample_body(
             },
         ));
     }
-    panel.tip(ui, side, "Right-click to load or remove a sample");
+    ui.tooltip(side, "Right-click to load or remove a sample");
     caption(
         ui,
         Pos2::new(side.left() + 2.0, side.bottom() + 20.0),
@@ -504,7 +499,7 @@ fn sample_body(
         screen.bottom(),
     );
     segmented(ui, &ep.smp_mode, &SAMPLE_MODES, accent, mode);
-    panel.tip(ui, mode, "SAMPLER: plays the recording from POSITION · GRANULAR: a cloud of short grains you can freeze, stretch and scatter");
+    ui.tooltip(mode, "SAMPLER: plays the recording from POSITION · GRANULAR: a cloud of short grains you can freeze, stretch and scatter");
 
     let base1 = screen.bottom() + 96.0;
     let mut row1 = vec![
@@ -564,7 +559,7 @@ fn sample_body(
             Pos2::new(left + 6.0, base2 - 44.0),
             "LOOP",
         );
-        panel.tip(ui, sw, "Repeat from START to the end while the key is held");
+        ui.tooltip(sw, "Repeat from START to the end while the key is held");
         left = sw.right() + 10.0;
     }
     row2.push(
@@ -638,8 +633,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         .db_range(24.0)
         .accent(Color32::from_gray(235))
         .show(ui, eq);
-    panel.tip(
-        ui,
+    ui.tooltip(
         eq,
         "Drag a point to set the cutoff · scroll on it for resonance",
     );
@@ -665,7 +659,7 @@ fn filter_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         );
         let seg = rect(body.left() + 74.0, y, body.right(), y + 24.0);
         segmented(ui, &f.kind, &FILTER_TYPES, c, seg);
-        panel.tip(ui, seg, "LP24/LP12: low-pass · BP: band-pass · HP: high-pass · NOTCH · LADDER: 4-pole ladder low-pass with saturating resonance");
+        ui.tooltip(seg, "LP24/LP12: low-pass · BP: band-pass · HP: high-pass · NOTCH · LADDER: 4-pole ladder low-pass with saturating resonance");
         let res = knob(&f.res, "RESO", 38.0, c);
         let res = if i == 0 { res.dest(D_RES) } else { res };
         spread(
@@ -770,7 +764,6 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
             );
             super::mseg::mseg_editor(
                 ui,
-                panel,
                 mp,
                 ed,
                 col::MOD,
@@ -822,7 +815,7 @@ pub(crate) fn modulators_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Pane
             let x = disp.right() + 78.0;
             labelled_switch(ui, &lp.retrig, col::MOD, Pos2::new(x, top + 12.0), "RETRIG");
             let s = labelled_switch(ui, &lp.sync, col::MOD, Pos2::new(x, top + 44.0), "SYNC");
-            panel.tip(ui, s, "Lock the rate to the tempo");
+            ui.tooltip(s, "Lock the rate to the tempo");
             segmented(
                 ui,
                 &lp.shape,
@@ -883,7 +876,7 @@ fn voice_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
         cy + 12.0,
     );
     segmented(ui, &params.quality, &QUALITY, col::E2, q);
-    panel.tip(ui, q, "Oversampling for warp modes and FM: removes the harsh aliasing on high notes. 2× is a good default; 4× is cleaner but uses more CPU");
+    ui.tooltip(q, "Oversampling for warp modes and FM: removes the harsh aliasing on high notes. 2× is a good default; 4× is cleaner but uses more CPU");
     let body = m.body;
     segmented(
         ui,
@@ -915,9 +908,7 @@ fn voice_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     let x = row.space(50.0);
     let sw = super::widgets::switch(ui, &params.mpe, col::E2, Pos2::new(x + 4.0, base - 62.0));
     caption(ui, Pos2::new(x + 10.0, base - 10.0), "MPE");
-    panel.tip(
-        ui,
-        sw.rect,
+    ui.tooltip(sw.rect,
         "MPE: each note on MIDI channels 2–16 gets its own pitch bend, pressure (AFTER) and slide (CC 74). Channel 1 stays global",
     );
     if params.mpe.get() > 0.5 {
@@ -1091,7 +1082,7 @@ pub(crate) fn mod_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         if dropdown(ui, ("fxslot", s), dd, &name) {
             panel.menu = Some(Open::new(dd.left_bottom(), Kind::FxSlot { slot: s }));
         }
-        panel.tip(ui, dd, "FX A–D modulate effect settings: pick a setting here, or drag a source chip onto any knob on the FX page");
+        ui.tooltip(dd, "FX A–D modulate effect settings: pick a setting here, or drag a source chip onto any knob on the FX page");
         x += 196.0;
     }
 
@@ -1212,7 +1203,6 @@ fn mseg_module(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel, r: Rect) {
     );
     super::mseg::mseg_editor(
         ui,
-        panel,
         mp,
         ed,
         col::MOD,
@@ -1243,8 +1233,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     let m = Module::new("ARPEGGIATOR").show(ui, rect(PAGE.left(), top, 640.0, mid));
     let at = Pos2::new(m.header.right() - 13.0, m.header.center().y);
     power(ui, &ap.on, accent, at);
-    panel.tip(
-        ui,
+    ui.tooltip(
         Rect::from_center_size(at, Vec2::splat(26.0)),
         "Arpeggiator on/off",
     );
@@ -1298,8 +1287,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     );
     let x = row.space(0.0) + 6.0;
     let sw = labelled_switch(ui, &ap.latch, accent, Pos2::new(x, base - 60.0), "LATCH");
-    panel.tip(
-        ui,
+    ui.tooltip(
         sw,
         "Keep playing after you let go; a new chord replaces the old one",
     );
@@ -1323,7 +1311,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     {
         let _ = ap.scale.set(sc as f32);
     }
-    panel.tip(ui, scale, "Keep the arp in key: notes outside the scale move to the nearest scale note, and step transposes count scale degrees");
+    ui.tooltip(scale, "Keep the arp in key: notes outside the scale move to the nearest scale note, and step transposes count scale degrees");
     let mut rt = idx(&ap.root).min(11);
     let root = rect(
         scale.right() + 10.0,
@@ -1347,8 +1335,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         Pos2::new(body.left(), y),
         "CHORD MEMORY",
     );
-    panel.tip(
-        ui,
+    ui.tooltip(
         sw,
         "Each key plays the stored chord built on it (with the arp on or off)",
     );
@@ -1363,8 +1350,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
     if b.clicked {
         shared.start_chord_learn(!learning);
     }
-    panel.tip(
-        ui,
+    ui.tooltip(
         b.rect,
         "Click, then play a chord and let go: it becomes the stored chord",
     );
@@ -1421,7 +1407,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
         if b.clicked {
             app.tap_tempo();
         }
-        panel.tip(ui, b.rect, "Tap four times in time to set the tempo");
+        ui.tooltip(b.rect, "Tap four times in time to set the tempo");
         caption(ui, Pos2::new(x, base - 10.0), "TAP TEMPO");
         hint(
             ui,
@@ -1444,7 +1430,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             let _ = st.trans.set(0.0);
         }
     }
-    panel.tip(ui, reset.rect, "All steps on, full velocity, no transpose");
+    ui.tooltip(reset.rect, "All steps on, full velocity, no transpose");
     let rnd = pill_right(ui, "RANDOMISE", accent, reset.rect.left() - 10.0, cy);
     if rnd.clicked {
         let seed = (app.started.elapsed().as_secs_f64() * 1e6) as u32 ^ 0x9E37_79B9;
@@ -1455,7 +1441,7 @@ pub(crate) fn arp_page(ui: &mut Ui<'_>, app: &mut App, panel: &mut Panel) {
             let _ = st.trans.set(tr as f32);
         }
     }
-    panel.tip(ui, rnd.rect, "A new random pattern: rests, accents and transposes (in scale degrees when a scale is set)");
+    ui.tooltip(rnd.rect, "A new random pattern: rests, accents and transposes (in scale degrees when a scale is set)");
 
     let body = m.body;
     let len = idx(&ap.length).clamp(1, ARP_STEPS);
@@ -1609,7 +1595,7 @@ fn fx_chain(ui: &mut Ui<'_>, panel: &mut Panel, params: &Params, cy: f32) {
             FX_NAMES[u],
             &name.color(ink),
         );
-        panel.tip(ui, r, "Click: on/off · drag: move in the chain");
+        ui.tooltip(r, "Click: on/off · drag: move in the chain");
         x = r.right() + 6.0;
         if pos + 1 < NFX {
             let dim = theme.typography.label().size(13.0).color(pal.text_dim);
@@ -1750,8 +1736,7 @@ fn fx_module(
         {
             params.move_fx(u, pos + 1);
         }
-        panel.tip(
-            ui,
+        ui.tooltip(
             Rect::from_center_size(at, Vec2::splat(22.0)),
             "Move later in the chain",
         );
@@ -1767,8 +1752,7 @@ fn fx_module(
         {
             params.move_fx(u, pos - 1);
         }
-        panel.tip(
-            ui,
+        ui.tooltip(
             Rect::from_center_size(at, Vec2::splat(22.0)),
             "Move earlier in the chain",
         );
@@ -1781,7 +1765,7 @@ fn fx_module(
             Pos2::new(x - 86.0, cy - 10.0),
             "SYNC",
         );
-        panel.tip(ui, sw, "Lock the delay time to the tempo");
+        ui.tooltip(sw, "Lock the delay time to the tempo");
     }
 
     let body = m.body;
@@ -1794,7 +1778,7 @@ fn fx_module(
             if let Some(t) = params.fx_param(u, "type") {
                 let seg = Rect::from_min_size(body.min, Vec2::new(body.width(), 24.0));
                 segmented(ui, t, &crate::dsp::fx::DRIVE_TYPES, accent, seg);
-                panel.tip(ui, seg, "SOFT: smooth saturation · HARD: clipping · TUBE: warm, uneven · FOLD: wave folding · CRUSH: bit and sample-rate reduction · RECT: rectifier, adds an octave");
+                ui.tooltip(seg, "SOFT: smooth saturation · HARD: clipping · TUBE: warm, uneven · FOLD: wave folding · CRUSH: bit and sample-rate reduction · RECT: rectifier, adds an octave");
                 top += 30.0;
             }
         }
@@ -1876,7 +1860,7 @@ fn fx_module(
             .colors([(0.0, col::FX), (0.6, col::FX), (1.0, Color32::WHITE)])
             .show(ui, mr);
         caption(ui, Pos2::new(mr.left() - 3.0, body.bottom() - 7.0), "GR");
-        panel.tip(ui, mr, format!("Gain reduction {gr:.1} dB"));
+        ui.tooltip(mr, format!("Gain reduction {gr:.1} dB"));
     }
 }
 

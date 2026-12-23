@@ -399,7 +399,7 @@ impl<'a> PKnob<'a> {
             Some(h) => format!("{h}\n{menu}"),
             None => menu,
         };
-        panel.tip(ui, rect, text);
+        ui.tooltip(rect, text);
         r
     }
 }
@@ -550,8 +550,7 @@ pub(crate) fn source_chip(
         ui.set_cursor(MouseCursor::Hand);
     }
     paint_chip(ui, rect, s, accent, drag.hovered || drag.dragging);
-    panel.tip(
-        ui,
+    ui.tooltip(
         rect,
         format!(
             "Drag {} onto a knob to modulate it (Shift: negative amount)",
@@ -994,7 +993,7 @@ pub(crate) fn dice(ui: &mut Ui<'_>, rect: Rect) -> bool {
 }
 
 /// Audio-thread load: a small bar and a percentage. Turns red above 75 %.
-pub(crate) fn cpu_meter(ui: &mut Ui<'_>, panel: &mut Panel, rect: Rect, shared: &Shared) {
+pub(crate) fn cpu_meter(ui: &mut Ui<'_>, rect: Rect, shared: &Shared) {
     let (avg, peak) = shared.cpu();
     let theme = ui.theme().clone();
     let pal = &theme.palette;
@@ -1042,9 +1041,7 @@ pub(crate) fn cpu_meter(ui: &mut Ui<'_>, panel: &mut Panel, rect: Rect, shared: 
         ],
         Stroke::new(1.5, Color32::WHITE),
     );
-    panel.tip(
-        ui,
-        rect,
+    ui.tooltip(rect,
         format!(
             "Audio processing load: {:.0}% on average, {:.0}% at the recent peak (the white mark). Above 100% the audio breaks up; fewer voices, less unison, 1× oversampling or a larger buffer help.",
             avg * 100.0,
@@ -1083,7 +1080,6 @@ pub(crate) fn stepper(ui: &mut Ui<'_>, rect: Rect) -> i32 {
 
 pub(crate) fn tempo_box(
     ui: &mut Ui<'_>,
-    panel: &mut Panel,
     rect: Rect,
     params: &Params,
     shared: &Shared,
@@ -1099,7 +1095,7 @@ pub(crate) fn tempo_box(
             &format!("{:.1} BPM", shared.tempo()),
             &style,
         );
-        panel.tip(ui, rect, "Tempo follows the host");
+        ui.tooltip(rect, "Tempo follows the host");
     } else {
         let mut t = params.bpm.get();
         let arrows = Rect::from_min_max(Pos2::new(rect.right() - 16.0, rect.top()), rect.max);
@@ -1116,8 +1112,7 @@ pub(crate) fn tempo_box(
         if step != 0 {
             let _ = params.bpm.set((t.round() + step as f32).clamp(40.0, 240.0));
         }
-        panel.tip(
-            ui,
+        ui.tooltip(
             rect,
             "Tempo for synced LFOs, delay and the arpeggiator · drag or double-click to type",
         );
