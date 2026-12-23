@@ -170,6 +170,9 @@ impl Remember {
             window: self.saved.window,
             midi_map: crate::presets::export_midi_map(&app.params, &app.shared),
             ui_scale: self.saved.ui_scale,
+            // the theme, once one has been picked
+            theme: (self.saved.theme.is_some() || app.colour_theme != self.saved.colour_theme())
+                .then(|| app.colour_theme.key().to_string()),
         }
     }
 
@@ -270,6 +273,7 @@ pub fn run(o: Options) -> Result<(), Box<dyn std::error::Error>> {
     );
     app.message = notes.join("; ");
     app.demo = o.demo;
+    app.colour_theme = saved.colour_theme();
 
     if let Some(path) = &o.screenshot {
         return screenshot(app, path);

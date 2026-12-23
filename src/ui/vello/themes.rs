@@ -10,12 +10,10 @@
 
 use super::skin::TerranosSkin;
 use ichos::vello::{Color32, Palette, Theme};
-use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 
 /// A colour theme the panel can be drawn in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColourTheme {
     /// Neutral graphite: the panel's original look.
     #[default]
@@ -69,6 +67,22 @@ impl ColourTheme {
             ColourTheme::Amber => "Amber",
             ColourTheme::Daylight => "Daylight",
         }
+    }
+
+    /// The theme's name in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            ColourTheme::Graphite => "graphite",
+            ColourTheme::Slate => "slate",
+            ColourTheme::Midnight => "midnight",
+            ColourTheme::Amber => "amber",
+            ColourTheme::Daylight => "daylight",
+        }
+    }
+
+    /// The theme a settings file names, if it's one of these.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.key() == key)
     }
 
     /// The Ichos palette for the body.
@@ -195,13 +209,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_distinct_and_round_trip() {
+    fn names_are_distinct_and_keys_round_trip() {
         for (i, t) in ColourTheme::ALL.iter().enumerate() {
             assert!(ColourTheme::ALL[..i].iter().all(|o| o.name() != t.name()));
-            let json = serde_json::to_string(t).unwrap();
-            assert_eq!(json, format!("\"{}\"", t.name().to_lowercase()));
-            assert_eq!(serde_json::from_str::<ColourTheme>(&json).unwrap(), *t);
+            assert_eq!(t.key(), t.name().to_lowercase());
+            assert_eq!(ColourTheme::from_key(t.key()), Some(*t));
         }
+        assert_eq!(ColourTheme::from_key("neon"), None);
     }
 
     #[test]

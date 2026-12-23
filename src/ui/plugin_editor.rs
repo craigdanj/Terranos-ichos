@@ -66,7 +66,7 @@ pub fn create(handles: Handles) -> Box<dyn ichos::Editor> {
         .lock()
         .map(|n| n.clone())
         .unwrap_or_default();
-    let app = App::new(
+    let mut app = App::new(
         handles.params.clone(),
         handles.bank(),
         handles.shared.clone(),
@@ -75,6 +75,9 @@ pub fn create(handles: Handles) -> Box<dyn ichos::Editor> {
         false,
         None,
     );
+    // the colour theme is the desktop app's too, kept in its settings file
+    app.colour_theme = super::settings::saved_theme();
+    let mut theme = app.colour_theme;
     let mut gestures = Gestures::new(handles.params.all.iter().map(|p| p.get()));
     let after: AfterFrame = Box::new(move |app, host, pointer_down| {
         // tell the host about edits so it can record automation and mark
@@ -92,6 +95,12 @@ pub fn create(handles: Handles) -> Box<dyn ichos::Editor> {
             && n.as_str() != app.preset_name()
         {
             *n = app.preset_name().to_string();
+        }
+        if app.colour_theme != theme {
+            theme = app.colour_theme;
+            if let Err(e) = super::settings::save_theme(theme) {
+                app.message = format!("Couldn't save the colour theme: {e}");
+            }
         }
     });
     super::editor(ShellCell::new(app, Some(after)), None)
